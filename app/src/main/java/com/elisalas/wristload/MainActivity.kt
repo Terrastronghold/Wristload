@@ -63,11 +63,35 @@ class MainActivity : AppCompatActivity() {
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     private val pickApks = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) {
-            vm.addApks(uris)
+        routeIncoming(uris)
+    }
+
+    /** Files arriving by picker, share or "Open with": .art files set up PC Stream, everything else gets installed. */
+    private fun routeIncoming(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val (artFiles, apps) = uris.partition { isArtFile(it) }
+        artFiles.lastOrNull()?.let { uri ->
+            val name = runCatching {
+                contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Desktop.art"
+            runCatching { PcStream.saveArt(this, uri, name) }
+                .onSuccess { snack("PC Stream will open \"${name.removeSuffix(".art")}\""); showPage(Page.PC) }
+                .onFailure { snack("Couldn't read that file") }
+        }
+        if (apps.isNotEmpty()) {
+            vm.addApks(apps)
             showPage(Page.INSTALL)
         }
     }
+
+    /** Artemis launcher files are small text files starting with "# Artemis app entry" / "[host_uuid]". */
+    private fun isArtFile(uri: Uri): Boolean = runCatching {
+        contentResolver.openInputStream(uri)?.use { s ->
+            val head = ByteArray(512).let { b -> String(b, 0, s.read(b).coerceAtLeast(0)) }
+            head.contains("[host_uuid]") || head.contains("[host_name]") || head.startsWith("# Artemis")
+        } ?: false
+    }.getOrDefault(false)
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -348,7 +372,7 @@ class MainActivity : AppCompatActivity() {
             }
             Intent.ACTION_VIEW -> intent.data?.let(uris::add)
         }
-        if (uris.isNotEmpty()) vm.addApks(uris)
+        routeIncoming(uris)
     }
 
     // ---------- Rendering ----------
