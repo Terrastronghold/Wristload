@@ -36,12 +36,29 @@ class Updater(private val ctx: Context) {
     /** Returns the newer release, or null if we're up to date. Runs network I/O: call off the main thread. */
     fun check(): UpdateInfo? {
         if (!enabled) return null
+        // Primary: a small manifest on the repo's "updates" branch (what Claude publishes to).
+        runCatching { checkViaManifest() }.getOrNull()?.let { return it.takeIf { u -> u.version.isNotEmpty() } }
         return try {
             checkViaApi()
         } catch (e: IOException) {
             // The API allows 60 checks/hour per network; the plain website has no such limit.
             checkViaRedirect() ?: throw e
         }
+    }
+
+    /**
+     * Reads https://raw.githubusercontent.com/<repo>/updates/latest.json:
+     * {"version":"1.2.0","notes":"...","apk":"WristLoad.apk","size":123}
+     * Returns UpdateInfo with an empty version when the manifest exists but we're up to date,
+     * or null when there's no manifest (so the releases fallback runs).
+     */
+    private fun checkViaManifest(): UpdateInfo? {
+        val base = "https://raw.githubusercontent.com/$repo/updates/"
+        val json = JSONObject(httpGet(base + "latest.json?t=" + System.currentTimeMillis() / 60_000))
+        val version = json.getString("version").removePrefix("v")
+        if (!isNewer(version, BuildConfig.VERSION_NAME)) return UpdateInfo("", "", "", -1)
+        val apk = json.optString("apk", ASSET_NAME)
+        return UpdateInfo(version, json.optString("notes").trim(), base + apk, json.optLong("size", -1))
     }
 
     /** github.com/x/y/releases/latest redirects to .../releases/tag/v1.2.0 */
