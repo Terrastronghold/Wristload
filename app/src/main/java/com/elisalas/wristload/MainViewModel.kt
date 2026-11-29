@@ -75,6 +75,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val adbLock = Mutex()
     private val ids = AtomicLong()
     private var iconJob: Job? = null
+    @Volatile private var appsPageVisible = false
     /** e.g. "arm64-v8a,armeabi-v7a,armeabi" — read from the watch on connect. */
     @Volatile private var watchAbis: String? = null
 
@@ -333,22 +334,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (_conn.value !is Conn.Connected) { say("Connect to your watch first"); return@launch }
         if (_installing.value) return@launch
         _installing.value = true
+        iconJob?.cancel() // finish any icon download first; don't start new ones
         try {
             val todo = _queue.value.filter { it.status is ItemStatus.Waiting || it.status is ItemStatus.Failed }
             if (todo.isEmpty()) { say("Nothing to install"); return@launch }
             var ok = 0
             for (item in todo) {
-                setStatus(item.id, ItemStatus.Installing(0f))
+                setStatus(item.id, ItemStatus.Installing(WAITING))
+                val lastProgressAt = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
+                var stalled = false
+                // If the watch stops answering mid-transfer, drop the connection so we fail clearly instead of hanging.
+                val watchdog = launch(Dispatchers.IO) {
+                    while (isActive) {
+                        kotlinx.coroutines.delay(5_000)
+                        if (System.currentTimeMillis() - lastProgressAt.get() > STALL_MS) {
+                            stalled = true
+                            runCatching { adb().disconnect() }
+                            break
+                        }
+                    }
+                }
                 val result = withContext(Dispatchers.IO) {
                     adbLock.withLock {
+                        lastProgressAt.set(System.currentTimeMillis())
+                        setStatus(item.id, ItemStatus.Installing(0f))
                         runCatching {
-                            val progress = { p: Float -> setStatus(item.id, ItemStatus.Installing(p)) }
+                            val progress = { p: Float ->
+                                lastProgressAt.set(System.currentTimeMillis())
+                                setStatus(item.id, ItemStatus.Installing(p))
+                            }
                             val parts = item.parts
                             if (parts != null) adb().installMultiple(Bundles.select(parts, watchAbis), progress)
                             else adb().install(item.file, progress)
                         }
                     }
                 }
+                watchdog.cancel()
                 result.onSuccess { out ->
                     if (out.contains("Success")) {
                         ok++; setStatus(item.id, ItemStatus.Done)
@@ -356,7 +377,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         setStatus(item.id, ItemStatus.Failed(friendlyError(out)))
                     }
                 }.onFailure {
-                    setStatus(item.id, ItemStatus.Failed(it.message ?: "Transfer failed"))
+                    setStatus(item.id, ItemStatus.Failed(
+                        if (stalled) "The watch stopped responding. Make sure it's awake and on Wi-Fi, then tap Install again."
+                        else it.message ?: "Transfer failed"
+                    ))
                     lostConnection(it)
                     if (_conn.value !is Conn.Connected) return@launch
                 }
@@ -365,6 +389,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             refreshAppsInternal()
         } finally {
             _installing.value = false
+            startIconLoading()
         }
     }
 
@@ -374,6 +399,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- Watch apps ----------
 
     fun refreshApps() = viewModelScope.launch { refreshAppsInternal() }
+
+    /** Names/icons are only fetched while the Watch apps page is open, so they never slow down installs. */
+    fun setAppsPageVisible(visible: Boolean) {
+        appsPageVisible = visible
+        if (visible) startIconLoading() else { iconJob?.cancel(); _iconProgress.value = null }
+    }
 
     fun setShowSystem(show: Boolean) {
         _showSystem.value = show
@@ -415,6 +446,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Pulls each app's APK once to read its real name and icon, then caches them. */
     private fun startIconLoading() {
         iconJob?.cancel()
+        if (!appsPageVisible || _installing.value) return
         val all = _apps.value ?: return
         val todo = all.filter { !it.system || _showSystem.value }
             .filter { !icons.known(it.pkg, it.version) }
@@ -575,5 +607,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         private const val MAX_ICON_PULL = 50L * 1024 * 1024
         const val WATCH_APK_ASSET = "wristload-watch.apk"
+        /** Installing(progress) value meaning "waiting for the watch to be free". */
+        const val WAITING = -1f
+        private const val STALL_MS = 45_000L
     }
 }

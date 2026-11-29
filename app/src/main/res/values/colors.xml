@@ -1,7 +1,17 @@
 <resources>
     <color name="launcher_bg">#1565C0</color>
-    <color name="ok">#2E7D32</color>
-    <color name="busy">#F9A825</color>
-    <color name="off">#9E9E9E</color>
-    <color name="bad">#C62828</color>
+    <color name="ok">#1E8E3E</color>
+    <color name="busy">#E37400</color>
+    <color name="off">#80868B</color>
+    <color name="bad">#D93025</color>
+
+    <!-- Tool tiles: strong accent for the icon, soft container for the tile -->
+    <color name="tile_install">#1A73E8</color>
+    <color name="tile_install_bg">#E8F0FE</color>
+    <color name="tile_apps">#0B8A6A</color>
+    <color name="tile_apps_bg">#E0F4EE</color>
+    <color name="tile_pc">#7048E8</color>
+    <color name="tile_pc_bg">#EEE8FF</color>
+    <color name="tile_empty_stroke">#B8BEC6</color>
+    <color name="hero_bg">#F1F4F9</color>
 </resources>

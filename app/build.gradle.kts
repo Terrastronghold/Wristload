@@ -11,8 +11,8 @@ android {
         applicationId = "com.elisalas.wristload"
         minSdk = 30
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.3.0"
+        versionCode = 7
+        versionName = "1.4.0"
         buildConfigField("String", "UPDATE_REPO", "\"${project.findProperty("updateRepo") ?: ""}\"")
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
@@ -53,7 +53,8 @@ android {
 }
 
 dependencies {
-    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+    implementation(project(":libadb"))
+    implementation("com.github.MuntashirAkon.spake2-java:spake2-android:2.2.1")
     implementation("org.conscrypt:conscrypt-android:2.5.3")
     implementation("org.bouncycastle:bcpkix-jdk15to18:1.81")
     implementation("org.bouncycastle:bcprov-jdk15to18:1.81")

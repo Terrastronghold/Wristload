@@ -22,6 +22,9 @@ import com.elisalas.wristload.databinding.ActivityMainBinding
 import com.elisalas.wristload.databinding.DialogManualBinding
 import com.elisalas.wristload.databinding.DialogPairBinding
 import com.elisalas.wristload.databinding.ItemQueueBinding
+import com.elisalas.wristload.databinding.ItemStepBinding
+import androidx.activity.OnBackPressedCallback
+import com.google.android.material.color.DynamicColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +32,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
+
+    enum class Page(val title: String) { HOME("WristLoad"), INSTALL("Install apps"), APPS("Watch apps"), PC("PC Stream") }
+    private var page = Page.HOME
+    private val backToHome = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = showPage(Page.HOME)
+    }
 
     private lateinit var b: ActivityMainBinding
     private val vm: MainViewModel by viewModels()
@@ -54,14 +63,80 @@ class MainActivity : AppCompatActivity() {
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     private val pickApks = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) vm.addApks(uris)
+        if (uris.isNotEmpty()) {
+            vm.addApks(uris)
+            showPage(Page.INSTALL)
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("page", page.name)
+    }
+
+    // ---------- Pages ----------
+
+    private fun showPage(p: Page, animate: Boolean = true) {
+        page = p
+        val views = mapOf(Page.HOME to b.pageHome, Page.INSTALL to b.pageInstall, Page.APPS to b.pageApps, Page.PC to b.pagePc)
+        for ((k, v) in views) {
+            if (k == p) {
+                v.visibility = View.VISIBLE
+                if (animate) { v.alpha = 0f; v.translationY = 24f; v.animate().alpha(1f).translationY(0f).setDuration(180).start() }
+            } else v.visibility = View.GONE
+        }
+        b.toolbar.title = p.title
+        b.toolbar.navigationIcon = if (p == Page.HOME) null else ContextCompat.getDrawable(this, R.drawable.ic_arrow_back)
+        b.toolbar.subtitle = null
+        backToHome.isEnabled = p != Page.HOME
+        b.scroller.scrollTo(0, 0)
+        vm.setAppsPageVisible(p == Page.APPS)
+        if (p == Page.PC) renderPcCard()
+        if (p == Page.HOME) renderHomeTiles()
+    }
+
+    private fun renderHomeTiles() {
+        val connected = vm.conn.value is Conn.Connected
+        val pending = vm.queue.value.count { it.status !is ItemStatus.Done }
+        val installing = vm.queue.value.firstOrNull { it.status is ItemStatus.Installing }
+        val watchApks = vm.phoneApks.value?.count { it.meta.isWatchApp } ?: 0
+        b.tileInstallSub.text = when {
+            installing != null -> "Installing ${installing.meta?.label ?: installing.name}…"
+            pending > 0 -> "$pending ready to install"
+            watchApks > 0 -> "$watchApks watch app${if (watchApks == 1) "" else "s"} in Downloads"
+            else -> "Put apps on your watch"
+        }
+        val userApps = vm.apps.value?.count { !it.system }
+        b.tileAppsSub.text = when {
+            !connected -> "Connect to see them"
+            userApps == null -> "Loading…"
+            else -> "$userApps installed"
+        }
+        val done = pcSteps().count { it.done }
+        b.tilePcSub.text = if (done == 4) "Ready · double-press the top button" else "Setup: $done of 4 done"
+    }
+
+    private fun showEmptySlot() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Room for a new tool")
+            .setMessage("Ask Claude for something you want your watch to do, like a new button shortcut or a helper app. It will show up here after the next WristLoad update.")
+            .setPositiveButton("Got it", null)
+            .show()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        DynamicColors.applyToActivityIfAvailable(this)
         super.onCreate(savedInstanceState)
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
-        b.toolbar.subtitle = "v${BuildConfig.VERSION_NAME} · APK installer for your watch"
+        onBackPressedDispatcher.addCallback(this, backToHome)
+        b.toolbar.setNavigationOnClickListener { showPage(Page.HOME) }
+
+        // Home tiles
+        b.tileInstall.setOnClickListener { showPage(Page.INSTALL) }
+        b.tileApps.setOnClickListener { showPage(Page.APPS) }
+        b.tilePc.setOnClickListener { showPage(Page.PC) }
+        for (empty in listOf(b.tileEmpty1, b.tileEmpty2, b.tileEmpty3)) empty.setOnClickListener { showEmptySlot() }
 
         b.toolbar.inflateMenu(R.menu.main)
         b.toolbar.setOnMenuItemClickListener {
@@ -109,12 +184,6 @@ class MainActivity : AppCompatActivity() {
         b.phoneAllSwitch.setOnCheckedChangeListener { _, on -> vm.setShowAllPhoneApks(on) }
 
         // Watch button → PC stream
-        b.pcArtBtn.setOnClickListener { pickArt.launch(arrayOf("*/*")) }
-        b.pcPermBtn.setOnClickListener {
-            if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-            runCatching { startActivity(PcStream.overlaySettings(this)) }
-        }
-        b.pcWatchBtn.setOnClickListener { vm.installWatchCompanion() }
         b.pcTestBtn.setOnClickListener { snack(PcStream.launch(this, fromWatch = false)) }
 
         // Updates
@@ -152,10 +221,15 @@ class MainActivity : AppCompatActivity() {
                 }
                 launch { vm.update.collect(::renderUpdate) }
                 launch { combine(vm.apps, vm.conn) { _, _ -> }.collect { renderPcCard() } }
+                launch {
+                    combine(vm.queue, vm.apps, vm.conn, vm.phoneApks) { _, _, _, _ -> }.collect { renderHomeTiles() }
+                }
                 launch { vm.needsUpdateSource.collect { showUpdateSource() } }
                 launch { vm.messages.collect { Snackbar.make(b.root, it, Snackbar.LENGTH_LONG).show() } }
             }
         }
+
+        showPage(savedInstanceState?.getString("page")?.let { runCatching { Page.valueOf(it) }.getOrNull() } ?: Page.HOME, animate = false)
 
         if (savedInstanceState == null) {
             handleIncoming(intent)
@@ -179,40 +253,78 @@ class MainActivity : AppCompatActivity() {
         renderPcCard()
     }
 
-    private fun renderPcCard() {
+    private data class Step(val title: String, val sub: String, val done: Boolean, val action: String?, val onAction: (() -> Unit)?)
+
+    private fun pcSteps(): List<Step> {
         val streamer = PcStream.streamerName(this)
         val art = PcStream.artFile(this)
         val canBg = PcStream.canLaunchFromBackground(this)
         val connected = vm.conn.value is Conn.Connected
         val watchApp = vm.apps.value?.firstOrNull { it.pkg == packageName }
-        val watchVer = watchApp?.version?.toLongOrNull()
-        val watchState = when {
-            !connected -> "connect to check"
-            watchApp == null -> "not installed"
-            (watchVer ?: 0) < vm.bundledWatchVersion -> "update available"
-            else -> "installed"
+        val watchOk = watchApp != null && (watchApp.version.toLongOrNull() ?: 0) >= vm.bundledWatchVersion
+        return listOf(
+            Step(
+                "Choose what to stream",
+                when {
+                    streamer == null -> "Install Artemis on this phone first"
+                    art != null -> art.name.removeSuffix(".art")
+                    else -> "In Artemis, export your PC entry as a .art file"
+                },
+                art != null && streamer != null,
+                if (art == null) "Choose" else "Change",
+            ) { pickArt.launch(arrayOf("*/*")) },
+            Step(
+                "Let the watch open it",
+                if (canBg) "Allowed" else "Turn on \"Display over other apps\"",
+                canBg, if (canBg) null else "Allow",
+            ) {
+                if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                runCatching { startActivity(PcStream.overlaySettings(this)) }
+            },
+            Step(
+                "Add it to your watch",
+                when {
+                    !connected -> "Connect to your watch first"
+                    watchApp == null -> "Installs a small app on the watch"
+                    !watchOk -> "An update is ready for the watch app"
+                    else -> "Installed"
+                },
+                watchOk,
+                if (watchOk) null else if (watchApp == null) "Install" else "Update",
+            ) { if (connected) { vm.installWatchCompanion(); showPage(Page.INSTALL) } else vm.connect() },
+            Step(
+                "Set the button",
+                "On the watch: Settings → Advanced features → Customize keys → Double press → PC Stream",
+                PcStream.lastTrigger(this) > 0, null, null,
+            ),
+        )
+    }
+
+    private fun renderPcCard() {
+        val steps = pcSteps()
+        b.pcSteps.removeAllViews()
+        steps.forEachIndexed { i, s ->
+            val row = ItemStepBinding.inflate(layoutInflater, b.pcSteps, false)
+            row.num.text = "${i + 1}"
+            row.num.visibility = if (s.done) View.GONE else View.VISIBLE
+            row.check.visibility = if (s.done) View.VISIBLE else View.GONE
+            row.title.text = s.title
+            row.sub.text = s.sub
+            row.action.visibility = if (s.action != null) View.VISIBLE else View.GONE
+            row.action.text = s.action
+            row.action.setOnClickListener { s.onAction?.invoke() }
+            b.pcSteps.addView(row.root)
         }
-        fun line(ok: Boolean, text: String) = (if (ok) "✓ " else "○ ") + text
-        b.pcStatus.text = listOf(
-            line(streamer != null, "Artemis: " + (streamer ?: "not found — install Artemis first")),
-            line(art != null, "Stream target: " + (art?.name ?: "choose the .art file you exported from Artemis")),
-            line(canBg, "Open from watch: " + if (canBg) "allowed" else "needs \"Display over other apps\""),
-            line(watchState == "installed", "Watch app: $watchState"),
-        ).joinToString("\n")
-        b.pcArtBtn.text = if (art == null) "Choose .art file" else "Change .art file"
-        b.pcPermBtn.visibility = if (canBg) View.GONE else View.VISIBLE
-        b.pcWatchBtn.visibility = if (watchState == "installed") View.GONE else View.VISIBLE
-        b.pcWatchBtn.text = if (watchState == "update available") "Update watch app" else "Install watch app"
-        b.pcWatchBtn.isEnabled = connected
-        b.pcTestBtn.isEnabled = art != null && streamer != null
+        val ready = steps[0].done
+        b.pcTestBtn.isEnabled = ready
         val last = PcStream.lastTrigger(this)
         b.pcHint.text = buildString {
-            append("In Artemis, long-press your Desktop (or any app) → Export .art, then choose that file here. ")
-            append("On the watch: Settings → Advanced features → Customize keys → Double press → PC Stream. ")
-            append("You can also add the PC Stream tile.")
-            if (last > 0) append("\nLast started: " + android.text.format.DateUtils.getRelativeTimeSpanString(last))
+            append("Tip: you can also add the PC Stream tile on your watch. Your PC needs to be on, with Apollo or Sunshine running.")
+            if (last > 0) append("\n\nLast started " + android.text.format.DateUtils.getRelativeTimeSpanString(last))
         }
+        renderHomeTiles()
     }
+
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -243,7 +355,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderConn(c: Conn) {
         val (title, sub, color) = when (c) {
-            is Conn.Connected -> Triple(c.model, "Connected · ${c.endpoint}", R.color.ok)
+            is Conn.Connected -> Triple(c.model, "Connected", R.color.ok)
             is Conn.Busy -> Triple("Working…", c.what, R.color.busy)
             Conn.Disconnected -> Triple(
                 "Not connected",
@@ -258,6 +370,10 @@ class MainActivity : AppCompatActivity() {
         b.connectBtn.text = if (c is Conn.Connected) "Disconnect" else "Connect"
         b.connectBtn.isEnabled = c !is Conn.Busy
         b.pairBtn.isEnabled = c !is Conn.Busy
+        // Pair only matters before the first connection; once connected, keep the card simple.
+        b.pairBtn.visibility = if (c is Conn.Connected) View.GONE else View.VISIBLE
+        b.pairBtn.text = if (vm.isPaired) "Pair again" else "Pair watch"
+        b.connectBtn.visibility = if (!vm.isPaired && c is Conn.Disconnected) View.GONE else View.VISIBLE
         b.refreshBtn.visibility = if (c is Conn.Connected) View.VISIBLE else View.GONE
     }
 
@@ -273,7 +389,8 @@ class MainActivity : AppCompatActivity() {
                 (item.parts?.let { "bundle of ${it.size} · " } ?: "")
             val (text, color) = when (val s = item.status) {
                 ItemStatus.Waiting -> "Ready · $ver${sizeOf(item)}" to R.color.off
-                is ItemStatus.Installing -> "Installing… ${(s.progress * 100).toInt()}%" to R.color.busy
+                is ItemStatus.Installing ->
+                    (if (s.progress < 0) "Waiting for the watch…" else "Sending to watch… ${(s.progress * 100).toInt()}%") to R.color.busy
                 ItemStatus.Done -> "Installed ✓" to R.color.ok
                 is ItemStatus.Failed -> "Failed: ${s.reason}" to R.color.bad
             }
@@ -282,15 +399,17 @@ class MainActivity : AppCompatActivity() {
             val s = item.status
             if (s is ItemStatus.Installing) {
                 row.progress.visibility = View.VISIBLE
-                row.progress.setProgressCompat((s.progress * 1000).toInt(), false)
+                if (s.progress < 0) row.progress.isIndeterminate = true
+                else row.progress.setProgressCompat((s.progress * 1000).toInt(), false)
             }
             row.remove.isEnabled = s !is ItemStatus.Installing
             row.remove.setOnClickListener { vm.remove(item) }
             b.queueList.addView(row.root)
         }
         val pending = items.count { it.status is ItemStatus.Waiting || it.status is ItemStatus.Failed }
-        b.installBtn.text = if (pending > 1) "Install $pending" else "Install"
-        b.installBtn.isEnabled = pending > 0 && !installing && vm.conn.value is Conn.Connected
+        b.installBtn.text = if (pending > 1) "Install $pending on watch" else "Install on watch"
+        b.installBtn.visibility = if (pending > 0) View.VISIBLE else View.GONE
+        b.installBtn.isEnabled = !installing && vm.conn.value is Conn.Connected
         b.clearBtn.visibility = if (items.any { it.status is ItemStatus.Done }) View.VISIBLE else View.GONE
     }
 
@@ -330,7 +449,7 @@ class MainActivity : AppCompatActivity() {
         b.phoneScanBtn.visibility = if (hasAccess) View.VISIBLE else View.GONE
         if (!hasAccess) {
             b.phoneEmpty.visibility = View.VISIBLE
-            b.phoneEmpty.text = "Let WristLoad look in your Downloads folder to list watch APKs and app bundles (.apkm, .xapk, .apks) you can install with one tap."
+            b.phoneEmpty.text = "See the app files you've downloaded and install them with one tap."
             b.phoneAllSwitch.visibility = View.GONE
             phoneAdapter.submitList(emptyList())
             return
@@ -367,7 +486,7 @@ class MainActivity : AppCompatActivity() {
                 b.updateLater.visibility = View.VISIBLE
             }
             is UpdateState.Downloading -> {
-                b.updateTitle.text = "Downloading v${s.info.version}…"
+                b.updateTitle.text = "Downloading v${s.info.version}… ${(s.progress * 100).toInt()}%"
                 b.updateProgress.visibility = View.VISIBLE
                 b.updateProgress.setProgressCompat((s.progress * 1000).toInt(), false)
                 b.updateBtn.isEnabled = false

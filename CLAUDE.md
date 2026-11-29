@@ -9,9 +9,15 @@ Android phone app (Kotlin, Views) that installs/manages apps on Eli's Galaxy Wat
 - Signing key `wristload.jks` (store/key password `wristload`, alias `wristload`) is NOT in this repo.
   Eli keeps it in `WristLoad-source.zip`. Without it, updates won't install over his copy — ask him to attach the zip.
 - Run `gradle assembleRelease` BEFORE `gradle testReleaseUnitTest` (one test reads the built APK).
+- `AdbFlowTest` runs installs/pulls against `FakeWatch` (an in-test ADB server). `ScreenshotTest` renders
+  every page to `/tmp/shots/*.png` — look at them after UI changes.
 
 ## Modules
-- `app/` — the phone app (WristLoad).
+- `app/` — the phone app (WristLoad). Single activity with "pages" (Home tiles, Install apps, Watch apps,
+  PC Stream) shown/hidden in `activity_main.xml`; `MainActivity.showPage()` switches them. New tools:
+  add a tile (replace an "Empty slot") + a page.
+- `libadb/` — VENDORED libadb-android with two hang fixes (see `libadb/FIXES.md`). Don't swap back to the
+  JitPack artifact; those bugs froze installs at 0%.
 - `wear/` — "PC Stream" watch app. SAME applicationId (`com.elisalas.wristload`) and signing key as the phone
   app — required for the Wear Data Layer. It's built automatically and bundled into the phone APK as
   `assets/wristload-watch.apk`; WristLoad installs it on the watch ("Install watch app" button).
@@ -38,3 +44,5 @@ can't launch apps on Galaxy Watch — use Home-key double press or the tile.
 - 1.1.1: first build that reads the `updates` branch (Eli installed it by hand).
 - 1.2.0: split-APK bundles (.apkm/.xapk/.apks) — added so Eli can try the official Claude phone app on his Galaxy Watch 9.
 - 1.3.0: PC Stream — watch app (Home double-press / tile) that makes the phone open Artemis into the PC stream.
+- 1.4.0: tiled home screen redesign; fixed two libadb hangs (Eli saw "0%" forever installing the watch app);
+  stall watchdog; icons only load on the Watch apps page.
