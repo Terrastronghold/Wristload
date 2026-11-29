@@ -1,0 +1,529 @@
+package com.elisalas.wristload
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import android.provider.OpenableColumns
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import io.github.muntashirakon.adb.AdbPairingRequiredException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.concurrent.atomic.AtomicLong
+
+sealed interface Conn {
+    data object Disconnected : Conn
+    data class Busy(val what: String) : Conn
+    data class Connected(val endpoint: Endpoint, val model: String) : Conn
+}
+
+sealed interface ItemStatus {
+    data object Waiting : ItemStatus
+    data class Installing(val progress: Float) : ItemStatus
+    data object Done : ItemStatus
+    data class Failed(val reason: String) : ItemStatus
+}
+
+data class QueueItem(
+    val id: Long,
+    val name: String,
+    val file: File,
+    val meta: ApkMeta? = null,
+    val status: ItemStatus = ItemStatus.Waiting,
+)
+
+data class WatchApp(
+    val pkg: String,
+    val version: String,
+    val path: String,
+    val system: Boolean,
+    val label: String? = null,
+    val icon: File? = null,
+)
+
+/** An APK sitting in the phone's Downloads. */
+data class PhoneApk(val file: File, val meta: ApkMeta)
+
+sealed interface UpdateState {
+    data object None : UpdateState
+    data class Available(val info: UpdateInfo) : UpdateState
+    data class Downloading(val info: UpdateInfo, val progress: Float) : UpdateState
+    data class Ready(val info: UpdateInfo, val apk: File) : UpdateState
+}
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val ctx get() = getApplication<Application>()
+    private val prefs = app.getSharedPreferences("wristload", Context.MODE_PRIVATE)
+    private val finder = WatchFinder(app)
+    private val icons = IconStore(app)
+    val updater = Updater(app)
+    private val adbLock = Mutex()
+    private val ids = AtomicLong()
+    private var iconJob: Job? = null
+
+    private val _conn = MutableStateFlow<Conn>(Conn.Disconnected)
+    val conn = _conn.asStateFlow()
+
+    private val _queue = MutableStateFlow<List<QueueItem>>(emptyList())
+    val queue = _queue.asStateFlow()
+
+    /** Every app on the watch (user + system); the UI filters by [showSystem]. */
+    private val _apps = MutableStateFlow<List<WatchApp>?>(null)
+    val apps = _apps.asStateFlow()
+
+    private val _showSystem = MutableStateFlow(prefs.getBoolean("showSystem", false))
+    val showSystem = _showSystem.asStateFlow()
+
+    private val _appsLoading = MutableStateFlow(false)
+    val appsLoading = _appsLoading.asStateFlow()
+
+    private val _iconProgress = MutableStateFlow<String?>(null)
+    val iconProgress = _iconProgress.asStateFlow()
+
+    private val _installing = MutableStateFlow(false)
+    val installing = _installing.asStateFlow()
+
+    private val _phoneApks = MutableStateFlow<List<PhoneApk>?>(null)
+    val phoneApks = _phoneApks.asStateFlow()
+
+    private val _phoneScanning = MutableStateFlow(false)
+    val phoneScanning = _phoneScanning.asStateFlow()
+
+    private val _showAllPhoneApks = MutableStateFlow(false)
+    val showAllPhoneApks = _showAllPhoneApks.asStateFlow()
+
+    private val _update = MutableStateFlow<UpdateState>(UpdateState.None)
+    val update = _update.asStateFlow()
+
+    /** Fired when the user asks to check for updates but no GitHub source is set yet. */
+    private val _needsUpdateSource = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val needsUpdateSource = _needsUpdateSource.asSharedFlow()
+
+    fun setUpdateSource(input: String) {
+        updater.setSource(input)
+        prefs.edit().remove("lastUpdateCheck").apply()
+        checkForUpdate(manual = true)
+    }
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val messages = _messages.asSharedFlow()
+
+    val savedHost: String? get() = prefs.getString("host", null)
+    val isPaired: Boolean get() = prefs.getBoolean("paired", false)
+
+    private fun adb() = WatchAdb.get(ctx)
+    private fun say(msg: String) { _messages.tryEmit(msg) }
+
+    // ---------- Pairing & connection ----------
+
+    /** Pair using only the 6-digit code; the pairing port is found automatically. */
+    fun pairAuto(code: String, fallback: Endpoint?) = viewModelScope.launch {
+        _conn.value = Conn.Busy("Looking for the watch's pairing screen…")
+        val target = fallback ?: withContext(Dispatchers.IO) { finder.findPairing() }.firstOrNull()
+        if (target == null) {
+            _conn.value = Conn.Disconnected
+            say("Couldn't find the pairing screen. Make sure \"Pair new device\" is open on the watch, or enter the IP and port manually.")
+            return@launch
+        }
+        _conn.value = Conn.Busy("Pairing with $target…")
+        val ok = withContext(Dispatchers.IO) {
+            adbLock.withLock { runCatching { adb().pair(target.host, target.port, code.trim()) } }
+        }
+        ok.onSuccess {
+            prefs.edit().putString("host", target.host).putBoolean("paired", true).apply()
+            say("Paired! Connecting…")
+            connectInternal(null)
+        }.onFailure {
+            _conn.value = Conn.Disconnected
+            say("Pairing failed: ${it.message ?: it.javaClass.simpleName}. Double-check the code — it changes each time.")
+        }
+    }
+
+    fun connect(manual: Endpoint? = null) = viewModelScope.launch { connectInternal(manual) }
+
+    private suspend fun connectInternal(manual: Endpoint?) {
+        if (_conn.value is Conn.Connected) return
+        _conn.value = Conn.Busy("Finding your watch…")
+        val candidates = buildList {
+            if (manual != null) add(manual)
+            else {
+                val found = withContext(Dispatchers.IO) { finder.findConnect() }
+                val host = savedHost
+                // Prefer the watch we paired with; the port changes every time debugging restarts.
+                addAll(found.sortedByDescending { it.host == host })
+                if (isEmpty() && host != null) {
+                    val lastPort = prefs.getInt("port", -1)
+                    if (lastPort > 0) add(Endpoint(host, lastPort))
+                }
+            }
+        }
+        if (candidates.isEmpty()) {
+            _conn.value = Conn.Disconnected
+            say("No watch found. Check Wireless debugging is on and the watch is on the same Wi-Fi.")
+            return
+        }
+        var lastError: Throwable? = null
+        for (ep in candidates) {
+            _conn.value = Conn.Busy("Connecting to $ep…")
+            val result = withContext(Dispatchers.IO) {
+                adbLock.withLock {
+                    runCatching {
+                        val a = adb()
+                        runCatching { a.disconnect() }
+                        a.connect(ep.host, ep.port)
+                        check(a.isConnected) { "Watch didn't accept the connection" }
+                        a.exec("getprop ro.product.model").trim().ifEmpty { "Watch" }
+                    }
+                }
+            }
+            result.onSuccess { model ->
+                prefs.edit().putString("host", ep.host).putInt("port", ep.port)
+                    .putBoolean("paired", true).apply()
+                _conn.value = Conn.Connected(ep, model)
+                say("Connected to $model")
+                refreshAppsInternal()
+                return
+            }
+            lastError = result.exceptionOrNull()
+        }
+        _conn.value = Conn.Disconnected
+        val e = lastError
+        say(
+            if (e is AdbPairingRequiredException) "This watch hasn't been paired with WristLoad yet. Tap Pair."
+            else "Couldn't connect: ${e?.message ?: "unknown error"}"
+        )
+    }
+
+    fun disconnect() = viewModelScope.launch(Dispatchers.IO) {
+        iconJob?.cancel()
+        adbLock.withLock { runCatching { adb().disconnect() } }
+        _conn.value = Conn.Disconnected
+        _apps.value = null
+        _iconProgress.value = null
+    }
+
+    fun forgetWatch() {
+        prefs.edit().remove("host").remove("port").remove("paired").apply()
+        disconnect()
+    }
+
+    private fun lostConnection(e: Throwable) {
+        if (!adb().isConnected) {
+            _conn.value = Conn.Disconnected
+            _iconProgress.value = null
+            say("Lost connection to the watch. Tap Connect to reconnect.")
+        } else {
+            say(e.message ?: "Something went wrong")
+        }
+    }
+
+    // ---------- Install queue ----------
+
+    fun addApks(uris: List<Uri>) = viewModelScope.launch(Dispatchers.IO) {
+        var added = 0
+        for (uri in uris) {
+            runCatching {
+                val name = displayName(uri) ?: "app-${System.currentTimeMillis()}.apk"
+                val id = ids.incrementAndGet()
+                val file = queueFile(id)
+                ctx.contentResolver.openInputStream(uri)!!.use { input ->
+                    file.outputStream().use { input.copyTo(it) }
+                }
+                enqueue(id, name, file)
+                added++
+            }.onFailure { say(it.message ?: "Couldn't read that file") }
+        }
+        if (added > 0) say("Added $added APK${if (added == 1) "" else "s"}")
+    }
+
+    /** One-tap install from the "On this phone" list. */
+    fun installFromPhone(apk: PhoneApk) = viewModelScope.launch {
+        if (_conn.value !is Conn.Connected) { say("Connect to your watch first"); return@launch }
+        val ok = withContext(Dispatchers.IO) {
+            runCatching {
+                val id = ids.incrementAndGet()
+                val file = queueFile(id)
+                apk.file.copyTo(file, overwrite = true)
+                enqueue(id, apk.file.name, file)
+            }.isSuccess
+        }
+        if (ok) installAll() else say("Couldn't read ${apk.file.name}")
+    }
+
+    private fun queueFile(id: Long) = File(File(ctx.cacheDir, "queue").apply { mkdirs() }, "$id.apk")
+
+    private fun enqueue(id: Long, name: String, file: File) {
+        if (!looksLikeApk(file)) {
+            file.delete()
+            error("$name isn't an APK")
+        }
+        val meta = ApkInfo.parse(ctx, file, File(ctx.cacheDir, "queue/$id.png"))
+        if (meta != null && !meta.isWatchApp) {
+            say("Heads up: ${meta.label} looks like a phone app, not a watch app")
+        }
+        _queue.update { it + QueueItem(id, name, file, meta) }
+    }
+
+    fun remove(item: QueueItem) {
+        if (item.status is ItemStatus.Installing) return
+        item.file.delete()
+        _queue.update { q -> q.filterNot { it.id == item.id } }
+    }
+
+    fun clearFinished() {
+        val done = _queue.value.filter { it.status is ItemStatus.Done }
+        done.forEach { it.file.delete() }
+        _queue.update { q -> q.filter { it.status !is ItemStatus.Done } }
+    }
+
+    fun installAll() = viewModelScope.launch {
+        if (_conn.value !is Conn.Connected) { say("Connect to your watch first"); return@launch }
+        if (_installing.value) return@launch
+        _installing.value = true
+        try {
+            val todo = _queue.value.filter { it.status is ItemStatus.Waiting || it.status is ItemStatus.Failed }
+            if (todo.isEmpty()) { say("Nothing to install"); return@launch }
+            var ok = 0
+            for (item in todo) {
+                setStatus(item.id, ItemStatus.Installing(0f))
+                val result = withContext(Dispatchers.IO) {
+                    adbLock.withLock {
+                        runCatching { adb().install(item.file) { p -> setStatus(item.id, ItemStatus.Installing(p)) } }
+                    }
+                }
+                result.onSuccess { out ->
+                    if (out.contains("Success")) {
+                        ok++; setStatus(item.id, ItemStatus.Done)
+                    } else {
+                        setStatus(item.id, ItemStatus.Failed(friendlyError(out)))
+                    }
+                }.onFailure {
+                    setStatus(item.id, ItemStatus.Failed(it.message ?: "Transfer failed"))
+                    lostConnection(it)
+                    if (_conn.value !is Conn.Connected) return@launch
+                }
+            }
+            say(if (todo.size == 1) (if (ok == 1) "Installed ${todo[0].meta?.label ?: todo[0].name}" else "Install failed") else "Installed $ok of ${todo.size}")
+            refreshAppsInternal()
+        } finally {
+            _installing.value = false
+        }
+    }
+
+    private fun setStatus(id: Long, s: ItemStatus) =
+        _queue.update { q -> q.map { if (it.id == id) it.copy(status = s) else it } }
+
+    // ---------- Watch apps ----------
+
+    fun refreshApps() = viewModelScope.launch { refreshAppsInternal() }
+
+    fun setShowSystem(show: Boolean) {
+        _showSystem.value = show
+        prefs.edit().putBoolean("showSystem", show).apply()
+        startIconLoading()
+    }
+
+    private suspend fun refreshAppsInternal() {
+        if (_conn.value !is Conn.Connected) return
+        _appsLoading.value = true
+        val result = withContext(Dispatchers.IO) {
+            adbLock.withLock {
+                runCatching {
+                    parsePackages(adb().exec("pm list packages -3 -f --show-versioncode"), system = false) +
+                        parsePackages(adb().exec("pm list packages -s -f --show-versioncode"), system = true)
+                }
+            }
+        }
+        _appsLoading.value = false
+        result.onSuccess { list ->
+            _apps.value = list.map { a ->
+                a.copy(label = icons.label(a.pkg, a.version), icon = icons.icon(a.pkg, a.version))
+            }.sortedWith(compareBy({ it.system }, { (it.label ?: it.pkg).lowercase() }))
+            startIconLoading()
+        }.onFailure { lostConnection(it) }
+    }
+
+    /** Lines look like: package:/data/app/~~x==/com.foo-y==/base.apk=com.foo versionCode:12 */
+    internal fun parsePackages(out: String, system: Boolean): List<WatchApp> =
+        out.lineSequence().map { it.trim() }.filter { it.startsWith("package:") }.mapNotNull { line ->
+            val body = line.removePrefix("package:")
+            val verIdx = body.lastIndexOf(" versionCode:")
+            val left = if (verIdx >= 0) body.substring(0, verIdx) else body
+            val ver = if (verIdx >= 0) body.substring(verIdx + 13).trim() else ""
+            val eq = left.lastIndexOf('=')
+            if (eq <= 0) null else WatchApp(left.substring(eq + 1), ver, left.substring(0, eq), system)
+        }.toList()
+
+    /** Pulls each app's APK once to read its real name and icon, then caches them. */
+    private fun startIconLoading() {
+        iconJob?.cancel()
+        val all = _apps.value ?: return
+        val todo = all.filter { !it.system || _showSystem.value }
+            .filter { !icons.known(it.pkg, it.version) }
+        if (todo.isEmpty()) { _iconProgress.value = null; return }
+        iconJob = viewModelScope.launch {
+            try {
+                todo.forEachIndexed { i, app ->
+                    if (!isActive || _conn.value !is Conn.Connected) return@launch
+                    _iconProgress.value = "Loading names & icons ${i + 1}/${todo.size}"
+                    val meta = withContext(Dispatchers.IO) {
+                        adbLock.withLock { runCatching { fetchMeta(app) } }
+                    }
+                    meta.onSuccess { m ->
+                        if (m != null) {
+                            _apps.update { list ->
+                                list?.map { if (it.pkg == app.pkg) it.copy(label = m.label, icon = m.icon) else it }
+                            }
+                        }
+                    }.onFailure {
+                        if (!adb().isConnected) { lostConnection(it); return@launch }
+                        icons.skip(app.pkg, app.version)
+                    }
+                }
+            } finally {
+                _iconProgress.value = null
+            }
+        }
+    }
+
+    private fun fetchMeta(app: WatchApp): ApkMeta? {
+        val size = adb().remoteSize(app.path)
+        if (size <= 0 || size > MAX_ICON_PULL) {
+            icons.skip(app.pkg, app.version); return null
+        }
+        val tmp = File(ctx.cacheDir, "pull/${app.pkg}.apk")
+        try {
+            adb().pull(app.path, tmp)
+            val meta = ApkInfo.parse(ctx, tmp, icons.iconFileFor(app.pkg, app.version))
+            if (meta == null) icons.skip(app.pkg, app.version) else icons.save(app.pkg, app.version, meta.label)
+            return meta
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    fun uninstall(app: WatchApp) = viewModelScope.launch {
+        val result = withContext(Dispatchers.IO) {
+            adbLock.withLock { runCatching { adb().exec("cmd package uninstall ${app.pkg}") } }
+        }
+        result.onSuccess { out ->
+            if (out.contains("Success")) {
+                say("Uninstalled ${app.label ?: app.pkg}")
+                _apps.update { list -> list?.filterNot { it.pkg == app.pkg } }
+            } else say("Uninstall failed: ${out.trim()}")
+        }.onFailure { lostConnection(it) }
+    }
+
+    fun launch(app: WatchApp) = viewModelScope.launch {
+        val result = withContext(Dispatchers.IO) {
+            adbLock.withLock {
+                runCatching { adb().exec("monkey -p ${app.pkg} -c android.intent.category.LAUNCHER 1") }
+            }
+        }
+        result.onSuccess { out ->
+            if (out.contains("No activities found")) say("${app.label ?: app.pkg} has no screen to open (probably a watch face or service)")
+            else say("Opened ${app.label ?: app.pkg} on the watch")
+        }.onFailure { lostConnection(it) }
+    }
+
+    // ---------- APKs on this phone ----------
+
+    fun setShowAllPhoneApks(show: Boolean) { _showAllPhoneApks.value = show }
+
+    fun scanPhone() = viewModelScope.launch {
+        if (!hasFilesAccess()) { _phoneApks.value = null; return@launch }
+        _phoneScanning.value = true
+        val found = withContext(Dispatchers.IO) {
+            val root = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val iconDir = File(ctx.cacheDir, "phone_icons").apply { mkdirs() }
+            root.walkTopDown().maxDepth(3)
+                .filter { it.isFile && it.name.endsWith(".apk", ignoreCase = true) }
+                .mapNotNull { f ->
+                    val key = "${f.name}_${f.length()}_${f.lastModified()}".hashCode().toUInt().toString(16)
+                    ApkInfo.parse(ctx, f, File(iconDir, "$key.png"))?.let { PhoneApk(f, it) }
+                }
+                .sortedByDescending { it.file.lastModified() }
+                .toList()
+        }
+        _phoneApks.value = found
+        _phoneScanning.value = false
+    }
+
+    // ---------- Self-update ----------
+
+    fun checkForUpdate(manual: Boolean) = viewModelScope.launch {
+        if (!updater.enabled) { if (manual) _needsUpdateSource.tryEmit(Unit); return@launch }
+        val last = prefs.getLong("lastUpdateCheck", 0)
+        if (!manual && System.currentTimeMillis() - last < 3 * 3600_000L) return@launch
+        val result = withContext(Dispatchers.IO) { runCatching { updater.check() } }
+        prefs.edit().putLong("lastUpdateCheck", System.currentTimeMillis()).apply()
+        result.onSuccess { info ->
+            if (info != null) _update.value = UpdateState.Available(info)
+            else if (manual) say("You're on the latest version (${BuildConfig.VERSION_NAME})")
+        }.onFailure { if (manual) say("Couldn't check for updates: ${it.message}") }
+    }
+
+    fun downloadUpdate() = viewModelScope.launch {
+        val info = when (val s = _update.value) {
+            is UpdateState.Available -> s.info
+            else -> return@launch
+        }
+        _update.value = UpdateState.Downloading(info, 0f)
+        val result = withContext(Dispatchers.IO) {
+            runCatching { updater.download(info) { p -> _update.value = UpdateState.Downloading(info, p) } }
+        }
+        result.onSuccess { _update.value = UpdateState.Ready(info, it) }
+            .onFailure {
+                _update.value = UpdateState.Available(info)
+                say("Download failed: ${it.message}")
+            }
+    }
+
+    fun dismissUpdate() { _update.value = UpdateState.None }
+
+    // ---------- Helpers ----------
+
+    private fun displayName(uri: Uri): String? =
+        runCatching {
+            ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/')
+
+    /** APKs are zip files: check the "PK" magic bytes. */
+    private fun looksLikeApk(f: File): Boolean = runCatching {
+        f.inputStream().use { val b = ByteArray(2); it.read(b) == 2 && b[0] == 'P'.code.toByte() && b[1] == 'K'.code.toByte() }
+    }.getOrDefault(false)
+
+    private fun friendlyError(out: String): String {
+        val code = Regex("\\[(INSTALL_[A-Z_]+)").find(out)?.groupValues?.get(1)
+        return when (code) {
+            "INSTALL_FAILED_UPDATE_INCOMPATIBLE" -> "A different-signed version is already on the watch — uninstall it first"
+            "INSTALL_FAILED_VERSION_DOWNGRADE" -> "Watch already has a newer version"
+            "INSTALL_FAILED_OLDER_SDK" -> "App needs a newer Wear OS version"
+            "INSTALL_FAILED_NO_MATCHING_ABIS" -> "App wasn't built for the watch's processor"
+            "INSTALL_FAILED_INSUFFICIENT_STORAGE" -> "Watch is out of storage"
+            "INSTALL_PARSE_FAILED_NO_CERTIFICATES" -> "APK isn't signed"
+            "INSTALL_FAILED_MISSING_SHARED_LIBRARY" -> "App needs a library the watch doesn't have (phone-only app?)"
+            null -> out.ifBlank { "Unknown error" }.take(200)
+            else -> code
+        }
+    }
+
+    companion object {
+        private const val MAX_ICON_PULL = 50L * 1024 * 1024
+    }
+}

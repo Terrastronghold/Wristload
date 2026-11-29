@@ -1,0 +1,457 @@
+package com.elisalas.wristload
+
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
+import android.view.LayoutInflater
+import android.view.View
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.widget.LinearLayoutManager
+import com.elisalas.wristload.databinding.ActivityMainBinding
+import com.elisalas.wristload.databinding.DialogManualBinding
+import com.elisalas.wristload.databinding.DialogPairBinding
+import com.elisalas.wristload.databinding.ItemQueueBinding
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var b: ActivityMainBinding
+    private val vm: MainViewModel by viewModels()
+    private val filter = MutableStateFlow("")
+
+    private lateinit var appsAdapter: WatchAppAdapter
+    private lateinit var phoneAdapter: PhoneApkAdapter
+
+    private val pickApks = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) vm.addApks(uris)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        b = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(b.root)
+        b.toolbar.subtitle = "v${BuildConfig.VERSION_NAME} · APK installer for your watch"
+
+        b.toolbar.inflateMenu(R.menu.main)
+        b.toolbar.setOnMenuItemClickListener {
+            when (it.itemId) {
+                R.id.checkUpdate -> vm.checkForUpdate(manual = true)
+                R.id.manual -> showManualConnect()
+                R.id.help -> showHelp()
+                R.id.forget -> confirmForget()
+                R.id.about -> showAbout()
+            }
+            true
+        }
+
+        // Watch
+        b.pairBtn.setOnClickListener { showPair() }
+        b.connectBtn.setOnClickListener {
+            if (vm.conn.value is Conn.Connected) vm.disconnect() else vm.connect()
+        }
+
+        // Install queue
+        b.addBtn.setOnClickListener {
+            pickApks.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream"))
+        }
+        b.installBtn.setOnClickListener { vm.installAll() }
+        b.clearBtn.setOnClickListener { vm.clearFinished() }
+
+        // Watch apps
+        appsAdapter = WatchAppAdapter(onOpen = vm::launch, onUninstall = ::confirmUninstall)
+        b.appsRecycler.layoutManager = LinearLayoutManager(this)
+        b.appsRecycler.adapter = appsAdapter
+        b.appsRecycler.itemAnimator = null
+        b.refreshBtn.setOnClickListener { vm.refreshApps() }
+        b.search.doAfterTextChanged { filter.value = it?.toString().orEmpty() }
+        b.systemSwitch.isChecked = vm.showSystem.value
+        b.systemSwitch.setOnCheckedChangeListener { _, on -> vm.setShowSystem(on) }
+
+        // On this phone
+        phoneAdapter = PhoneApkAdapter(onInstall = vm::installFromPhone)
+        b.phoneRecycler.layoutManager = LinearLayoutManager(this)
+        b.phoneRecycler.adapter = phoneAdapter
+        b.phoneRecycler.itemAnimator = null
+        b.phoneScanBtn.setOnClickListener { vm.scanPhone() }
+        b.phoneGrantBtn.setOnClickListener { requestFilesAccess() }
+        b.phoneAllSwitch.setOnCheckedChangeListener { _, on -> vm.setShowAllPhoneApks(on) }
+
+        // Updates
+        b.updateBtn.setOnClickListener { onUpdateButton() }
+        b.updateLater.setOnClickListener { vm.dismissUpdate() }
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { vm.conn.collect(::renderConn) }
+                launch {
+                    combine(vm.queue, vm.installing, vm.conn) { q, i, _ -> q to i }
+                        .collect { (q, i) -> renderQueue(q, i) }
+                }
+                launch {
+                    combine(vm.apps, vm.showSystem, filter, vm.conn) { a, s, f, _ -> Triple(a, s, f) }
+                        .collect { (a, s, f) -> renderApps(a, s, f) }
+                }
+                launch {
+                    combine(vm.phoneApks, vm.apps, vm.conn, vm.showAllPhoneApks) { p, a, c, all ->
+                        PhoneView(p, a, c is Conn.Connected, all)
+                    }.collect(::renderPhone)
+                }
+                launch { vm.phoneScanning.collect { b.phoneScanBtn.isEnabled = !it; b.phoneScanBtn.text = if (it) "Scanning…" else "Rescan" } }
+                launch {
+                    vm.appsLoading.collect {
+                        b.refreshBtn.isEnabled = !it
+                        b.refreshBtn.text = if (it) "Loading…" else "Refresh"
+                    }
+                }
+                launch {
+                    vm.iconProgress.collect {
+                        b.iconProgress.visibility = if (it == null) View.GONE else View.VISIBLE
+                        b.iconProgress.text = it
+                    }
+                }
+                launch { vm.update.collect(::renderUpdate) }
+                launch { vm.needsUpdateSource.collect { showUpdateSource() } }
+                launch { vm.messages.collect { Snackbar.make(b.root, it, Snackbar.LENGTH_LONG).show() } }
+            }
+        }
+
+        if (savedInstanceState == null) {
+            handleIncoming(intent)
+            // Reconnect automatically to a previously paired watch.
+            if (vm.isPaired && vm.conn.value is Conn.Disconnected) vm.connect()
+            else if (!vm.isPaired) showHelp()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Picks up newly downloaded APKs, and runs right after the user grants file access.
+        vm.scanPhone()
+        vm.checkForUpdate(manual = false)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIncoming(intent)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun handleIncoming(intent: Intent?) {
+        intent ?: return
+        val uris = mutableListOf<Uri>()
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val u = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                else intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                u?.let(uris::add)
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val list = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                else intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+                list?.let(uris::addAll)
+            }
+            Intent.ACTION_VIEW -> intent.data?.let(uris::add)
+        }
+        if (uris.isNotEmpty()) vm.addApks(uris)
+    }
+
+    // ---------- Rendering ----------
+
+    private fun renderConn(c: Conn) {
+        val (title, sub, color) = when (c) {
+            is Conn.Connected -> Triple(c.model, "Connected · ${c.endpoint}", R.color.ok)
+            is Conn.Busy -> Triple("Working…", c.what, R.color.busy)
+            Conn.Disconnected -> Triple(
+                "Not connected",
+                if (vm.isPaired) "Paired with ${vm.savedHost ?: "watch"} · tap Connect" else "Tap Pair to set up your watch",
+                R.color.off
+            )
+        }
+        b.statusTitle.text = title
+        b.statusSub.text = sub
+        b.statusDot.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, color))
+        b.busyBar.visibility = if (c is Conn.Busy) View.VISIBLE else View.GONE
+        b.connectBtn.text = if (c is Conn.Connected) "Disconnect" else "Connect"
+        b.connectBtn.isEnabled = c !is Conn.Busy
+        b.pairBtn.isEnabled = c !is Conn.Busy
+        b.refreshBtn.visibility = if (c is Conn.Connected) View.VISIBLE else View.GONE
+    }
+
+    private fun renderQueue(items: List<QueueItem>, installing: Boolean) {
+        b.queueList.removeAllViews()
+        b.queueEmpty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+        val inf = LayoutInflater.from(this)
+        for (item in items) {
+            val row = ItemQueueBinding.inflate(inf, b.queueList, false)
+            row.name.text = item.meta?.label ?: item.name
+            IconCache.show(row.icon, item.meta?.icon)
+            val ver = item.meta?.versionName?.let { "v$it · " } ?: ""
+            val (text, color) = when (val s = item.status) {
+                ItemStatus.Waiting -> "Ready · $ver${sizeOf(item)}" to R.color.off
+                is ItemStatus.Installing -> "Installing… ${(s.progress * 100).toInt()}%" to R.color.busy
+                ItemStatus.Done -> "Installed ✓" to R.color.ok
+                is ItemStatus.Failed -> "Failed: ${s.reason}" to R.color.bad
+            }
+            row.status.text = text
+            row.status.setTextColor(ContextCompat.getColor(this, color))
+            val s = item.status
+            if (s is ItemStatus.Installing) {
+                row.progress.visibility = View.VISIBLE
+                row.progress.setProgressCompat((s.progress * 1000).toInt(), false)
+            }
+            row.remove.isEnabled = s !is ItemStatus.Installing
+            row.remove.setOnClickListener { vm.remove(item) }
+            b.queueList.addView(row.root)
+        }
+        val pending = items.count { it.status is ItemStatus.Waiting || it.status is ItemStatus.Failed }
+        b.installBtn.text = if (pending > 1) "Install $pending" else "Install"
+        b.installBtn.isEnabled = pending > 0 && !installing && vm.conn.value is Conn.Connected
+        b.clearBtn.visibility = if (items.any { it.status is ItemStatus.Done }) View.VISIBLE else View.GONE
+    }
+
+    private fun renderApps(apps: List<WatchApp>?, showSystem: Boolean, query: String) {
+        val connected = vm.conn.value is Conn.Connected
+        if (apps == null || !connected) {
+            appsAdapter.submitList(emptyList())
+            b.searchLayout.visibility = View.GONE
+            b.systemSwitch.visibility = View.GONE
+            b.appsTitle.text = "Apps on watch"
+            b.appsEmpty.visibility = View.VISIBLE
+            b.appsEmpty.text = if (connected) "Loading…" else "Connect to see the apps on your watch."
+            return
+        }
+        b.systemSwitch.visibility = View.VISIBLE
+        val visible = apps.filter { showSystem || !it.system }
+        val userCount = apps.count { !it.system }
+        b.appsTitle.text = if (showSystem) "Apps on watch (${visible.size})" else "Your watch apps ($userCount)"
+        b.searchLayout.visibility = if (visible.size > 6) View.VISIBLE else View.GONE
+        val q = query.trim()
+        val shown = visible.filter {
+            q.isEmpty() || it.pkg.contains(q, true) || (it.label?.contains(q, true) == true)
+        }
+        appsAdapter.submitList(shown)
+        b.appsEmpty.visibility = if (shown.isEmpty()) View.VISIBLE else View.GONE
+        b.appsEmpty.text = when {
+            visible.isEmpty() -> "You haven't installed any apps on the watch yet."
+            else -> "No matches."
+        }
+    }
+
+    private data class PhoneView(val apks: List<PhoneApk>?, val watchApps: List<WatchApp>?, val connected: Boolean, val showAll: Boolean)
+
+    private fun renderPhone(v: PhoneView) {
+        val hasAccess = hasFilesAccess()
+        b.phoneGrantBtn.visibility = if (hasAccess) View.GONE else View.VISIBLE
+        b.phoneScanBtn.visibility = if (hasAccess) View.VISIBLE else View.GONE
+        if (!hasAccess) {
+            b.phoneEmpty.visibility = View.VISIBLE
+            b.phoneEmpty.text = "Let WristLoad look in your Downloads folder to list watch APKs you can install with one tap."
+            b.phoneAllSwitch.visibility = View.GONE
+            phoneAdapter.submitList(emptyList())
+            return
+        }
+        val all = v.apks.orEmpty()
+        val watchOnes = all.filter { it.meta.isWatchApp }
+        val shown = if (v.showAll) all else watchOnes
+        val hidden = all.size - watchOnes.size
+        b.phoneAllSwitch.visibility = if (hidden > 0) View.VISIBLE else View.GONE
+        b.phoneAllSwitch.text = "Show phone-only APKs too ($hidden)"
+        b.phoneTitle.text = if (shown.isEmpty()) "On this phone" else "On this phone (${shown.size})"
+        b.phoneEmpty.visibility = if (shown.isEmpty()) View.VISIBLE else View.GONE
+        b.phoneEmpty.text = when {
+            v.apks == null -> "Scanning Downloads…"
+            all.isEmpty() -> "No APKs in Downloads. Download a watch app's APK and it'll show up here."
+            else -> "No watch APKs in Downloads."
+        }
+        val versions = v.watchApps?.associate { it.pkg to it.version.toLongOrNull() }
+        phoneAdapter.submitList(shown.map { apk ->
+            PhoneApkAdapter.Row(apk, versions?.get(apk.meta.pkg), v.connected)
+        })
+    }
+
+    private fun renderUpdate(s: UpdateState) {
+        b.updateCard.visibility = if (s is UpdateState.None) View.GONE else View.VISIBLE
+        when (s) {
+            UpdateState.None -> Unit
+            is UpdateState.Available -> {
+                b.updateTitle.text = "Update available: v${s.info.version}"
+                b.updateNotes.text = s.info.notes.ifBlank { "Bug fixes and improvements." }
+                b.updateProgress.visibility = View.GONE
+                b.updateBtn.text = "Update"
+                b.updateBtn.isEnabled = true
+                b.updateLater.visibility = View.VISIBLE
+            }
+            is UpdateState.Downloading -> {
+                b.updateTitle.text = "Downloading v${s.info.version}…"
+                b.updateProgress.visibility = View.VISIBLE
+                b.updateProgress.setProgressCompat((s.progress * 1000).toInt(), false)
+                b.updateBtn.isEnabled = false
+                b.updateLater.visibility = View.GONE
+            }
+            is UpdateState.Ready -> {
+                b.updateTitle.text = "v${s.info.version} is ready"
+                b.updateProgress.visibility = View.GONE
+                b.updateBtn.text = "Install update"
+                b.updateBtn.isEnabled = true
+                b.updateLater.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun onUpdateButton() {
+        when (val s = vm.update.value) {
+            is UpdateState.Available -> vm.downloadUpdate()
+            is UpdateState.Ready -> {
+                if (!vm.updater.canInstall()) {
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle("One-time permission")
+                        .setMessage("To update itself, WristLoad needs \"Install unknown apps\". Turn it on in the next screen, then come back and tap Install update.")
+                        .setPositiveButton("Open settings") { _, _ -> startActivity(vm.updater.permissionIntent()) }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                } else {
+                    startActivity(vm.updater.installIntent(s.apk))
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    // ---------- Dialogs ----------
+
+    private fun requestFilesAccess() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+        }.onFailure {
+            startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+        }
+    }
+
+    private fun confirmUninstall(app: WatchApp) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Uninstall ${app.label ?: prettyName(app.pkg)}?")
+            .setMessage("This removes it from your watch.\n\n${app.pkg}")
+            .setPositiveButton("Uninstall") { _, _ -> vm.uninstall(app) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showPair() {
+        val d = DialogPairBinding.inflate(layoutInflater)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Pair your watch")
+            .setView(d.root)
+            .setPositiveButton("Pair") { _, _ ->
+                val code = d.code.text?.toString().orEmpty()
+                if (code.length != 6) { snack("The pairing code is 6 digits"); return@setPositiveButton }
+                val ip = d.ip.text?.toString()?.trim().orEmpty()
+                val port = d.port.text?.toString()?.toIntOrNull()
+                val manual = if (ip.isNotEmpty() && port != null) Endpoint(ip, port) else null
+                vm.pairAuto(code, manual)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+        d.code.requestFocus()
+    }
+
+    private fun showManualConnect() {
+        val d = DialogManualBinding.inflate(layoutInflater)
+        vm.savedHost?.let { d.endpoint.setText("$it:") }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Connect with IP:port")
+            .setView(d.root)
+            .setPositiveButton("Connect") { _, _ ->
+                val txt = d.endpoint.text?.toString()?.trim().orEmpty()
+                val host = txt.substringBefore(':')
+                val port = txt.substringAfter(':', "").toIntOrNull()
+                if (host.isEmpty() || port == null) snack("Enter it like 192.168.1.42:37115")
+                else {
+                    if (vm.conn.value is Conn.Connected) vm.disconnect()
+                    vm.connect(Endpoint(host, port))
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showHelp() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Set up (one time)")
+            .setMessage(
+                "1. On the watch: Settings → About watch → Software info → tap Software version until developer mode turns on.\n\n" +
+                    "2. Settings → Developer options → turn on ADB debugging and Wireless debugging. Also turn on \"Turn off automatic Wi-Fi\" so the watch stays on Wi-Fi.\n\n" +
+                    "3. Make sure the watch and phone are on the same Wi-Fi.\n\n" +
+                    "4. On the watch, tap Wireless debugging → Pair new device, then tap Pair here and type the code.\n\n" +
+                    "After that, just open WristLoad with Wireless debugging on and it reconnects by itself. " +
+                    "Tip: turn Wireless debugging off when you're done — it uses battery."
+            )
+            .setPositiveButton("Got it", null)
+            .show()
+    }
+
+    private fun showAbout() {
+        val src = if (vm.updater.enabled) "github.com/${vm.updater.repo}" else "not set up"
+        MaterialAlertDialogBuilder(this)
+            .setTitle("WristLoad ${BuildConfig.VERSION_NAME}")
+            .setMessage("Installs and manages apps on your Galaxy Watch over Wi-Fi.\n\nUpdates come from: $src")
+            .setPositiveButton("OK", null)
+            .setNeutralButton("Change update source") { _, _ -> showUpdateSource() }
+            .show()
+    }
+
+    private fun showUpdateSource() {
+        val input = com.google.android.material.textfield.TextInputEditText(this).apply {
+            hint = "GitHub username"
+            setSingleLine()
+            setText(vm.updater.repo.substringBefore('/'))
+        }
+        val box = android.widget.FrameLayout(this).apply {
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Where do updates come from?")
+            .setMessage("Enter the GitHub username where WristLoad updates are published (Claude will tell you this).")
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                val v = input.text?.toString().orEmpty()
+                if (v.isNotBlank()) vm.setUpdateSource(v)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun confirmForget() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Forget watch?")
+            .setMessage("You'll need to pair again next time.")
+            .setPositiveButton("Forget") { _, _ -> vm.forgetWatch() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    // ---------- Helpers ----------
+
+    private fun snack(msg: String) = Snackbar.make(b.root, msg, Snackbar.LENGTH_LONG).show()
+
+    private fun sizeOf(item: QueueItem): String {
+        val bytes = item.file.length().toDouble()
+        return if (bytes > 1_048_576) "%.1f MB".format(bytes / 1_048_576) else "%.0f KB".format(bytes / 1024)
+    }
+}

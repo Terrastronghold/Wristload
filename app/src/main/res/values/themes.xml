@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.WristLoad" parent="Theme.Material3.DayNight.NoActionBar" />
+    <style name="Card" parent="Widget.Material3.CardView.Elevated">
+        <item name="android:layout_marginBottom">12dp</item>
+    </style>
+</resources>

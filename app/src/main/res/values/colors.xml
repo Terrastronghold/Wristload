@@ -1,0 +1,7 @@
+<resources>
+    <color name="launcher_bg">#1565C0</color>
+    <color name="ok">#2E7D32</color>
+    <color name="busy">#F9A825</color>
+    <color name="off">#9E9E9E</color>
+    <color name="bad">#C62828</color>
+</resources>
