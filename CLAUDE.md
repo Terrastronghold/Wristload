@@ -28,7 +28,8 @@ Watch app sends message `/wristload/stream-pc` → phone `WatchCommandService` �
 saved `.art` file (exported from Artemis, a Moonlight fork; package `com.limelight.*`) via FileProvider;
 Artemis' `ShortcutTrampoline` accepts content:// URIs ending in `.art`. Launching from the background needs
 "Display over other apps"; without it a tap-to-start notification is posted. The watch's bottom (Back) key
-can't launch apps on Galaxy Watch — use Home-key double press or the tile.
+can't launch apps on Galaxy Watch — use Home-key double press or the tile. On One UI 8 Watch and later
+(Watch 8/9) the setting is Settings → Buttons and gestures → Double press; older: Advanced features → Customize keys.
 
 ## Shipping an update (no manual download for Eli)
 1. Bump `versionCode` and `versionName` in `app/build.gradle.kts`.
@@ -44,6 +45,7 @@ can't launch apps on Galaxy Watch — use Home-key double press or the tile.
 - 1.1.1: first build that reads the `updates` branch (Eli installed it by hand).
 - 1.2.0: split-APK bundles (.apkm/.xapk/.apks) — added so Eli can try the official Claude phone app on his Galaxy Watch 9.
 - 1.3.0: PC Stream — watch app (Home double-press / tile) that makes the phone open Artemis into the PC stream.
+- 1.4.3: corrected watch button path for Watch 9 (Buttons and gestures).
 - 1.4.2: sharing/opening a .art file to WristLoad sets the PC Stream target (Claude generated Eli's Desktop.art from his Apollo config).
 - 1.4.1: PC Stream step 1 uses Artemis wording ("Export Launcher File").
 - 1.4.0: tiled home screen redesign; fixed two libadb hangs (Eli saw "0%" forever installing the watch app);

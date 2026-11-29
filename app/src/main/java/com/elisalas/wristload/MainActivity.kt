@@ -318,7 +318,7 @@ class MainActivity : AppCompatActivity() {
             ) { if (connected) { vm.installWatchCompanion(); showPage(Page.INSTALL) } else vm.connect() },
             Step(
                 "Set the button",
-                "On the watch: Settings → Advanced features → Customize keys → Double press → PC Stream",
+                "On the watch: Settings → Buttons and gestures → Double press → PC Stream. (Older watches: Advanced features → Customize keys.)",
                 PcStream.lastTrigger(this) > 0, null, null,
             ),
         )
