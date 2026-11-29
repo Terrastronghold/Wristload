@@ -42,6 +42,8 @@ data class QueueItem(
     val file: File,
     val meta: ApkMeta? = null,
     val status: ItemStatus = ItemStatus.Waiting,
+    /** Non-null for split bundles (.apkm/.xapk/.apks): every APK inside, base first. */
+    val parts: List<File>? = null,
 )
 
 data class WatchApp(
@@ -73,6 +75,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val adbLock = Mutex()
     private val ids = AtomicLong()
     private var iconJob: Job? = null
+    /** e.g. "arm64-v8a,armeabi-v7a,armeabi" — read from the watch on connect. */
+    @Volatile private var watchAbis: String? = null
 
     private val _conn = MutableStateFlow<Conn>(Conn.Disconnected)
     val conn = _conn.asStateFlow()
@@ -185,6 +189,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         runCatching { a.disconnect() }
                         a.connect(ep.host, ep.port)
                         check(a.isConnected) { "Watch didn't accept the connection" }
+                        watchAbis = a.exec("getprop ro.product.cpu.abilist").trim().ifEmpty { null }
                         a.exec("getprop ro.product.model").trim().ifEmpty { "Watch" }
                     }
                 }
@@ -266,26 +271,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun queueFile(id: Long) = File(File(ctx.cacheDir, "queue").apply { mkdirs() }, "$id.apk")
 
     private fun enqueue(id: Long, name: String, file: File) {
-        if (!looksLikeApk(file)) {
+        val kind = if (looksLikeApk(file)) Bundles.kindOf(file) else Bundles.Kind.UNKNOWN
+        if (kind == Bundles.Kind.UNKNOWN) {
             file.delete()
-            error("$name isn't an APK")
+            error("$name isn't an APK or app bundle")
         }
-        val meta = ApkInfo.parse(ctx, file, File(ctx.cacheDir, "queue/$id.png"))
+        var parts: List<File>? = null
+        var metaSource = file
+        if (kind == Bundles.Kind.BUNDLE) {
+            parts = Bundles.extract(file, File(ctx.cacheDir, "queue/$id-parts"))
+            metaSource = parts.first()
+        }
+        val meta = ApkInfo.parse(ctx, metaSource, File(ctx.cacheDir, "queue/$id.png"))
         if (meta != null && !meta.isWatchApp) {
-            say("Heads up: ${meta.label} looks like a phone app, not a watch app")
+            say("Heads up: ${meta.label} is a phone app — it may not run on the watch")
         }
-        _queue.update { it + QueueItem(id, name, file, meta) }
+        _queue.update { it + QueueItem(id, name, file, meta, parts = parts) }
+    }
+
+    private fun deleteItemFiles(item: QueueItem) {
+        item.file.delete()
+        File(ctx.cacheDir, "queue/${item.id}-parts").deleteRecursively()
     }
 
     fun remove(item: QueueItem) {
         if (item.status is ItemStatus.Installing) return
-        item.file.delete()
+        deleteItemFiles(item)
         _queue.update { q -> q.filterNot { it.id == item.id } }
     }
 
     fun clearFinished() {
         val done = _queue.value.filter { it.status is ItemStatus.Done }
-        done.forEach { it.file.delete() }
+        done.forEach { deleteItemFiles(it) }
         _queue.update { q -> q.filter { it.status !is ItemStatus.Done } }
     }
 
@@ -301,7 +318,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 setStatus(item.id, ItemStatus.Installing(0f))
                 val result = withContext(Dispatchers.IO) {
                     adbLock.withLock {
-                        runCatching { adb().install(item.file) { p -> setStatus(item.id, ItemStatus.Installing(p)) } }
+                        runCatching {
+                            val progress = { p: Float -> setStatus(item.id, ItemStatus.Installing(p)) }
+                            val parts = item.parts
+                            if (parts != null) adb().installMultiple(Bundles.select(parts, watchAbis), progress)
+                            else adb().install(item.file, progress)
+                        }
                     }
                 }
                 result.onSuccess { out ->
@@ -450,10 +472,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val root = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             val iconDir = File(ctx.cacheDir, "phone_icons").apply { mkdirs() }
             root.walkTopDown().maxDepth(3)
-                .filter { it.isFile && it.name.endsWith(".apk", ignoreCase = true) }
+                .filter { it.isFile && it.extension.lowercase() in setOf("apk", "apkm", "xapk", "apks") }
                 .mapNotNull { f ->
                     val key = "${f.name}_${f.length()}_${f.lastModified()}".hashCode().toUInt().toString(16)
-                    ApkInfo.parse(ctx, f, File(iconDir, "$key.png"))?.let { PhoneApk(f, it) }
+                    val source = if (f.extension.equals("apk", true)) f
+                    else File(ctx.cacheDir, "phone_bundles/$key.apk").let { cached ->
+                        if (cached.exists()) cached else Bundles.extractBase(f, cached)
+                    }
+                    source?.let { ApkInfo.parse(ctx, it, File(iconDir, "$key.png")) }?.let { PhoneApk(f, it) }
                 }
                 .sortedByDescending { it.file.lastModified() }
                 .toList()

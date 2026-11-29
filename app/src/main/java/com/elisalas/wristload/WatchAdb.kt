@@ -95,6 +95,44 @@ class WatchAdb private constructor(context: Context) : AbsAdbConnectionManager()
         return readAll(stream).trim()
     }
 
+    /**
+     * Installs a split-APK app (base + config splits) as one package, the way
+     * `adb install-multiple` does: create a session, stream each part in, commit.
+     */
+    fun installMultiple(parts: List<File>, onProgress: (Float) -> Unit): String {
+        val total = parts.sumOf { it.length() }
+        val created = exec("cmd package install-create -r -t -S $total")
+        val session = Regex("\\[(\\d+)]").find(created)?.groupValues?.get(1)
+            ?: return created.ifBlank { "Couldn't start install session" }
+        var sent = 0L
+        try {
+            parts.forEachIndexed { i, part ->
+                val name = "${i}_" + part.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                val stream = openStream("exec:cmd package install-write -S ${part.length()} $session $name -")
+                val out = stream.openOutputStream()
+                val buf = ByteArray(CHUNK)
+                part.inputStream().use { input ->
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                        sent += n
+                        onProgress(sent.toFloat() / total)
+                    }
+                }
+                val result = readAll(stream)
+                if (!result.contains("Success")) {
+                    runCatching { exec("cmd package install-abandon $session") }
+                    return result.trim().ifBlank { "Failed sending ${part.name}" }
+                }
+            }
+            return exec("cmd package install-commit $session").trim()
+        } catch (e: IOException) {
+            runCatching { exec("cmd package install-abandon $session") }
+            throw e
+        }
+    }
+
     /** Size in bytes of a file on the watch, or -1 if unknown. */
     fun remoteSize(path: String): Long =
         exec("stat -c %s '${path.replace("'", "")}'").trim().toLongOrNull() ?: -1

@@ -67,7 +67,8 @@ class MainActivity : AppCompatActivity() {
 
         // Install queue
         b.addBtn.setOnClickListener {
-            pickApks.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream"))
+            // */* so .apkm/.xapk/.apks bundles can be picked too; contents are checked after.
+            pickApks.launch(arrayOf("*/*"))
         }
         b.installBtn.setOnClickListener { vm.installAll() }
         b.clearBtn.setOnClickListener { vm.clearFinished() }
@@ -200,7 +201,8 @@ class MainActivity : AppCompatActivity() {
             val row = ItemQueueBinding.inflate(inf, b.queueList, false)
             row.name.text = item.meta?.label ?: item.name
             IconCache.show(row.icon, item.meta?.icon)
-            val ver = item.meta?.versionName?.let { "v$it · " } ?: ""
+            val ver = (item.meta?.versionName?.let { "v$it · " } ?: "") +
+                (item.parts?.let { "bundle of ${it.size} · " } ?: "")
             val (text, color) = when (val s = item.status) {
                 ItemStatus.Waiting -> "Ready · $ver${sizeOf(item)}" to R.color.off
                 is ItemStatus.Installing -> "Installing… ${(s.progress * 100).toInt()}%" to R.color.busy
@@ -260,7 +262,7 @@ class MainActivity : AppCompatActivity() {
         b.phoneScanBtn.visibility = if (hasAccess) View.VISIBLE else View.GONE
         if (!hasAccess) {
             b.phoneEmpty.visibility = View.VISIBLE
-            b.phoneEmpty.text = "Let WristLoad look in your Downloads folder to list watch APKs you can install with one tap."
+            b.phoneEmpty.text = "Let WristLoad look in your Downloads folder to list watch APKs and app bundles (.apkm, .xapk, .apks) you can install with one tap."
             b.phoneAllSwitch.visibility = View.GONE
             phoneAdapter.submitList(emptyList())
             return
