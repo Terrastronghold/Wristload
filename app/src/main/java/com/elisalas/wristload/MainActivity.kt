@@ -268,7 +268,7 @@ class MainActivity : AppCompatActivity() {
                 when {
                     streamer == null -> "Install Artemis on this phone first"
                     art != null -> art.name.removeSuffix(".art")
-                    else -> "In Artemis, export your PC entry as a .art file"
+                    else -> "In Artemis: open your PC, press and hold Desktop, tap Export Launcher File, save to Downloads"
                 },
                 art != null && streamer != null,
                 if (art == null) "Choose" else "Change",
