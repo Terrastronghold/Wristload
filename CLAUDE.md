@@ -15,5 +15,5 @@ Android phone app (Kotlin, Views) that installs/manages apps on Eli's Galaxy Wat
 2. `gradle assembleRelease`, run tests, commit to `main`, push.
 3. `./publish-update.sh "release notes"` — force-pushes the orphan `updates` branch containing
    `latest.json` + `WristLoad.apk`. The app reads
-   `https://raw.githubusercontent.com/Terrastronghold/wristload/updates/latest.json`.
+   `https://raw.githubusercontent.com/Terrastronghold/Wristload/updates/latest.json`.
    (GitHub Releases can't be created from Claude sessions, so we don't use them.)
