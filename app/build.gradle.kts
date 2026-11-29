@@ -11,8 +11,8 @@ android {
         applicationId = "com.elisalas.wristload"
         minSdk = 30
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.2.0"
+        versionCode = 6
+        versionName = "1.3.0"
         buildConfigField("String", "UPDATE_REPO", "\"${project.findProperty("updateRepo") ?: ""}\"")
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
@@ -64,7 +64,18 @@ dependencies {
     implementation("androidx.recyclerview:recyclerview:1.4.0")
     implementation("com.google.android.material:material:1.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("com.google.android.gms:play-services-wearable:19.0.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.test:core:1.6.1")
 }
+
+// Ship the PC Stream watch app inside the phone app, so WristLoad can install it on the watch.
+val copyWearApk by tasks.registering(Copy::class) {
+    dependsOn(":wear:assembleRelease")
+    from(project(":wear").layout.buildDirectory.file("outputs/apk/release/wear-release.apk"))
+    into(layout.buildDirectory.dir("generated/wearApk"))
+    rename { "wristload-watch.apk" }
+}
+android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/wearApk"))
+tasks.named("preBuild") { dependsOn(copyWearApk) }

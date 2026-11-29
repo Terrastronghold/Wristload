@@ -268,6 +268,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (ok) installAll() else say("Couldn't read ${apk.file.name}")
     }
 
+    /** Installs the PC Stream watch app that ships inside WristLoad. */
+    fun installWatchCompanion() = viewModelScope.launch {
+        if (_conn.value !is Conn.Connected) { say("Connect to your watch first"); return@launch }
+        val ok = withContext(Dispatchers.IO) {
+            runCatching {
+                val id = ids.incrementAndGet()
+                val file = queueFile(id)
+                ctx.assets.open(WATCH_APK_ASSET).use { input -> file.outputStream().use { input.copyTo(it) } }
+                enqueue(id, "PC Stream (watch app)", file)
+            }.onFailure { say("Couldn't prepare the watch app: ${it.message}") }.isSuccess
+        }
+        if (ok) installAll()
+    }
+
+    /** Version code of the watch app bundled in this build. */
+    val bundledWatchVersion: Long by lazy {
+        runCatching {
+            val f = File(ctx.cacheDir, "bundled-watch.apk")
+            ctx.assets.open(WATCH_APK_ASSET).use { input -> f.outputStream().use { input.copyTo(it) } }
+            ApkInfo.parse(ctx, f, null)?.versionCode.also { f.delete() }
+        }.getOrNull() ?: 0L
+    }
+
     private fun queueFile(id: Long) = File(File(ctx.cacheDir, "queue").apply { mkdirs() }, "$id.apk")
 
     private fun enqueue(id: Long, name: String, file: File) {
@@ -283,7 +306,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             metaSource = parts.first()
         }
         val meta = ApkInfo.parse(ctx, metaSource, File(ctx.cacheDir, "queue/$id.png"))
-        if (meta != null && !meta.isWatchApp) {
+        if (meta != null && !meta.isWatchApp && meta.pkg != ctx.packageName) {
             say("Heads up: ${meta.label} is a phone app — it may not run on the watch")
         }
         _queue.update { it + QueueItem(id, name, file, meta, parts = parts) }
@@ -551,5 +574,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         private const val MAX_ICON_PULL = 50L * 1024 * 1024
+        const val WATCH_APK_ASSET = "wristload-watch.apk"
     }
 }

@@ -10,6 +10,20 @@ Android phone app (Kotlin, Views) that installs/manages apps on Eli's Galaxy Wat
   Eli keeps it in `WristLoad-source.zip`. Without it, updates won't install over his copy — ask him to attach the zip.
 - Run `gradle assembleRelease` BEFORE `gradle testReleaseUnitTest` (one test reads the built APK).
 
+## Modules
+- `app/` — the phone app (WristLoad).
+- `wear/` — "PC Stream" watch app. SAME applicationId (`com.elisalas.wristload`) and signing key as the phone
+  app — required for the Wear Data Layer. It's built automatically and bundled into the phone APK as
+  `assets/wristload-watch.apk`; WristLoad installs it on the watch ("Install watch app" button).
+  Bump `wear/` versionCode when changing it so WristLoad offers "Update watch app".
+
+## PC Stream (watch button → Artemis)
+Watch app sends message `/wristload/stream-pc` → phone `WatchCommandService` → `PcStream.launch` opens the
+saved `.art` file (exported from Artemis, a Moonlight fork; package `com.limelight.*`) via FileProvider;
+Artemis' `ShortcutTrampoline` accepts content:// URIs ending in `.art`. Launching from the background needs
+"Display over other apps"; without it a tap-to-start notification is posted. The watch's bottom (Back) key
+can't launch apps on Galaxy Watch — use Home-key double press or the tile.
+
 ## Shipping an update (no manual download for Eli)
 1. Bump `versionCode` and `versionName` in `app/build.gradle.kts`.
 2. `gradle assembleRelease`, run tests, commit to `main`, push.
@@ -23,3 +37,4 @@ Android phone app (Kotlin, Views) that installs/manages apps on Eli's Galaxy Wat
 ## History
 - 1.1.1: first build that reads the `updates` branch (Eli installed it by hand).
 - 1.2.0: split-APK bundles (.apkm/.xapk/.apks) — added so Eli can try the official Claude phone app on his Galaxy Watch 9.
+- 1.3.0: PC Stream — watch app (Home double-press / tile) that makes the phone open Artemis into the PC stream.

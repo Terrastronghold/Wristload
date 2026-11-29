@@ -37,6 +37,22 @@ class MainActivity : AppCompatActivity() {
     private lateinit var appsAdapter: WatchAppAdapter
     private lateinit var phoneAdapter: PhoneApkAdapter
 
+    private val pickArt = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) lifecycleScope.launch {
+            val name = runCatching {
+                contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            }.getOrNull()
+            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { PcStream.saveArt(this@MainActivity, uri, name) }.isSuccess
+            }
+            snack(if (ok) "Saved ${name ?: "file"} for the watch button" else "Couldn't read that file")
+            renderPcCard()
+        }
+    }
+
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
     private val pickApks = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.addApks(uris)
     }
@@ -92,6 +108,15 @@ class MainActivity : AppCompatActivity() {
         b.phoneGrantBtn.setOnClickListener { requestFilesAccess() }
         b.phoneAllSwitch.setOnCheckedChangeListener { _, on -> vm.setShowAllPhoneApks(on) }
 
+        // Watch button → PC stream
+        b.pcArtBtn.setOnClickListener { pickArt.launch(arrayOf("*/*")) }
+        b.pcPermBtn.setOnClickListener {
+            if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            runCatching { startActivity(PcStream.overlaySettings(this)) }
+        }
+        b.pcWatchBtn.setOnClickListener { vm.installWatchCompanion() }
+        b.pcTestBtn.setOnClickListener { snack(PcStream.launch(this, fromWatch = false)) }
+
         // Updates
         b.updateBtn.setOnClickListener { onUpdateButton() }
         b.updateLater.setOnClickListener { vm.dismissUpdate() }
@@ -126,6 +151,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 launch { vm.update.collect(::renderUpdate) }
+                launch { combine(vm.apps, vm.conn) { _, _ -> }.collect { renderPcCard() } }
                 launch { vm.needsUpdateSource.collect { showUpdateSource() } }
                 launch { vm.messages.collect { Snackbar.make(b.root, it, Snackbar.LENGTH_LONG).show() } }
             }
@@ -144,6 +170,48 @@ class MainActivity : AppCompatActivity() {
         // Picks up newly downloaded APKs, and runs right after the user grants file access.
         vm.scanPhone()
         vm.checkForUpdate(manual = false)
+        // If no .art file is chosen yet but exactly one is in Downloads, use it.
+        if (PcStream.artFile(this) == null && hasFilesAccess()) {
+            PcStream.artFilesInDownloads().singleOrNull()?.let { f ->
+                runCatching { PcStream.saveArt(this, f) }.onSuccess { snack("Using ${f.name} for the watch button") }
+            }
+        }
+        renderPcCard()
+    }
+
+    private fun renderPcCard() {
+        val streamer = PcStream.streamerName(this)
+        val art = PcStream.artFile(this)
+        val canBg = PcStream.canLaunchFromBackground(this)
+        val connected = vm.conn.value is Conn.Connected
+        val watchApp = vm.apps.value?.firstOrNull { it.pkg == packageName }
+        val watchVer = watchApp?.version?.toLongOrNull()
+        val watchState = when {
+            !connected -> "connect to check"
+            watchApp == null -> "not installed"
+            (watchVer ?: 0) < vm.bundledWatchVersion -> "update available"
+            else -> "installed"
+        }
+        fun line(ok: Boolean, text: String) = (if (ok) "✓ " else "○ ") + text
+        b.pcStatus.text = listOf(
+            line(streamer != null, "Artemis: " + (streamer ?: "not found — install Artemis first")),
+            line(art != null, "Stream target: " + (art?.name ?: "choose the .art file you exported from Artemis")),
+            line(canBg, "Open from watch: " + if (canBg) "allowed" else "needs \"Display over other apps\""),
+            line(watchState == "installed", "Watch app: $watchState"),
+        ).joinToString("\n")
+        b.pcArtBtn.text = if (art == null) "Choose .art file" else "Change .art file"
+        b.pcPermBtn.visibility = if (canBg) View.GONE else View.VISIBLE
+        b.pcWatchBtn.visibility = if (watchState == "installed") View.GONE else View.VISIBLE
+        b.pcWatchBtn.text = if (watchState == "update available") "Update watch app" else "Install watch app"
+        b.pcWatchBtn.isEnabled = connected
+        b.pcTestBtn.isEnabled = art != null && streamer != null
+        val last = PcStream.lastTrigger(this)
+        b.pcHint.text = buildString {
+            append("In Artemis, long-press your Desktop (or any app) → Export .art, then choose that file here. ")
+            append("On the watch: Settings → Advanced features → Customize keys → Double press → PC Stream. ")
+            append("You can also add the PC Stream tile.")
+            if (last > 0) append("\nLast started: " + android.text.format.DateUtils.getRelativeTimeSpanString(last))
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
