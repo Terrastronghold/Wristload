@@ -17,3 +17,9 @@ Android phone app (Kotlin, Views) that installs/manages apps on Eli's Galaxy Wat
    `latest.json` + `WristLoad.apk`. The app reads
    `https://raw.githubusercontent.com/Terrastronghold/Wristload/updates/latest.json`.
    (GitHub Releases can't be created from Claude sessions, so we don't use them.)
+   raw.githubusercontent.com caches latest.json for ~5 minutes, so the new version appears in the app after that.
+   The app auto-checks at most every 3 hours; "Check for updates" in the menu checks immediately.
+
+## History
+- 1.1.1: first build that reads the `updates` branch (Eli installed it by hand).
+- 1.2.0: split-APK bundles (.apkm/.xapk/.apks) — added so Eli can try the official Claude phone app on his Galaxy Watch 9.
