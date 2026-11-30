@@ -41,6 +41,14 @@ Android phone app (Kotlin, Views) that installs/manages apps on Eli's Galaxy Wat
     that from his own gallery; Claude only ships templates and color themes.
 
 ## Connection reliability
+Root cause of drops: Galaxy Watch turns Wi-Fi off while Bluetooth is connected, and Android switches Wireless debugging
+off when Wi-Fi drops. Since 1.10.0 (watch helper v3): phone `WatchLink.wake()` sends `/wristload/wifi` over the Data Layer
+(Bluetooth) → watch `WifiKeeperService`/`WifiHold` holds a TRANSPORT_WIFI network request (Wear turns Wi-Fi on), sets
+`adb_wifi_enabled=1` (WRITE_SECURE_SETTINGS, granted by `grantHelper()` via `pm grant`; also deviceidle whitelist so the
+FGS can start from background), and replies `/wristload/wifi-ready` "ip:port" (port 0 if unreadable → mDNS).
+`connectInternal` wakes first, then retries mDNS/announced/saved endpoints for up to 25 s. While WristLoad is open the
+hold is renewed every ~2 min (released 5 min after the last ask). `setUpSteadyConnection()` auto-installs/updates the
+helper after connecting. Can't be unit-tested here (no Data Layer in Robolectric) — ask Eli for a Report if it misbehaves.
 While the app is visible, `MainViewModel.setForeground(true)` pings the watch every 15 s (`echo ok`, 8 s timeout
 that drops a dead link) and `autoReconnect()` rediscovers the watch via mDNS (port changes) up to 3 times.
 A connection lost mid-install reconnects and retries the remaining items once. `ReconnectTest` covers it.
@@ -73,6 +81,8 @@ can't launch apps on Galaxy Watch — use Home-key double press or the tile. On 
 - 1.1.1: first build that reads the `updates` branch (Eli installed it by hand).
 - 1.2.0: split-APK bundles (.apkm/.xapk/.apks) — added so Eli can try the official Claude phone app on his Galaxy Watch 9.
 - 1.3.0: PC Stream — watch app (Home double-press / tile) that makes the phone open Artemis into the PC stream.
+- 1.10.0: steady connection (see Connection reliability) + menu "Watch screen size" (`wm density` 100/80/62% of physical;
+  reset = Normal) so phone apps like YouTube fit more inside the round screen.
 - 1.9.1: Eli's phone YouTube failed INSTALL_FAILED_NO_MATCHING_ABIS on the Watch 9 (watch can't run that CPU build; not
   bypassable). `PhoneApps.abisOf` checks before sending; `showAbiProblem` dialog explains + "Find it" opens APKMirror search
   for the watch's variant (armeabi-v7a if the watch is 32-bit). Report now includes the watch's cpu abilist.

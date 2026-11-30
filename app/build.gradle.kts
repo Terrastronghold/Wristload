@@ -11,8 +11,8 @@ android {
         applicationId = "com.elisalas.wristload"
         minSdk = 30
         targetSdk = 35
-        versionCode = 16
-        versionName = "1.9.1"
+        versionCode = 17
+        versionName = "1.10.0"
         buildConfigField("String", "UPDATE_REPO", "\"${project.findProperty("updateRepo") ?: ""}\"")
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }

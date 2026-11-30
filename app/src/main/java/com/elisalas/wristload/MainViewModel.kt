@@ -183,59 +183,139 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun connect(manual: Endpoint? = null) = viewModelScope.launch { connectInternal(manual) }
 
+    /** Places the watch might be listening: mDNS results, what the watch announced, and the last known address. */
+    private suspend fun findCandidates(timeoutMs: Long): List<Endpoint> {
+        val found = withContext(Dispatchers.IO) { runCatching { finder.findConnect(timeoutMs) }.getOrDefault(emptyList()) }
+        val host = savedHost
+        return buildList {
+            WatchLink.announced()?.let { add(it) }
+            // Prefer the watch we paired with; the port changes every time debugging restarts.
+            addAll(found.sortedByDescending { it.host == host || it.host == WatchLink.lastAnnouncedHost })
+            val lastPort = prefs.getInt("port", -1)
+            if (host != null && lastPort > 0) add(Endpoint(host, lastPort))
+        }.distinct()
+    }
+
+    private suspend fun tryConnect(ep: Endpoint): Result<String> = withContext(Dispatchers.IO) {
+        adbLock.withLock {
+            runCatching {
+                val a = adb()
+                runCatching { a.disconnect() }
+                a.connect(ep.host, ep.port)
+                check(a.isConnected) { "Watch didn't accept the connection" }
+                watchAbis = a.exec("getprop ro.product.cpu.abilist").trim().ifEmpty { null }
+                a.exec("getprop ro.product.model").trim().ifEmpty { "Watch" }
+            }
+        }
+    }
+
     private suspend fun connectInternal(manual: Endpoint?, quiet: Boolean = false) {
         if (_conn.value is Conn.Connected) return
         val say: (String) -> Unit = { if (!quiet) this.say(it) }
         _conn.value = Conn.Busy("Finding your watch…")
-        val candidates = buildList {
-            if (manual != null) add(manual)
-            else {
-                val found = withContext(Dispatchers.IO) { runCatching { finder.findConnect() }.getOrDefault(emptyList()) }
-                val host = savedHost
-                // Prefer the watch we paired with; the port changes every time debugging restarts.
-                addAll(found.sortedByDescending { it.host == host })
-                if (isEmpty() && host != null) {
-                    val lastPort = prefs.getInt("port", -1)
-                    if (lastPort > 0) add(Endpoint(host, lastPort))
-                }
-            }
-        }
-        if (candidates.isEmpty()) {
-            _conn.value = Conn.Disconnected
-            say("No watch found. Check Wireless debugging is on and the watch is on the same Wi-Fi.")
-            return
-        }
+        // Over Bluetooth, ask the watch helper to switch Wi-Fi and Wireless debugging on (they turn themselves off).
+        val woke = manual == null && isPaired && WatchLink.wake(ctx)
+        val deadline = System.currentTimeMillis() + if (woke) WAKE_WAIT_MS else 0L
         var lastError: Throwable? = null
-        for (ep in candidates) {
-            _conn.value = Conn.Busy("Connecting to $ep…")
-            val result = withContext(Dispatchers.IO) {
-                adbLock.withLock {
-                    runCatching {
-                        val a = adb()
-                        runCatching { a.disconnect() }
-                        a.connect(ep.host, ep.port)
-                        check(a.isConnected) { "Watch didn't accept the connection" }
-                        watchAbis = a.exec("getprop ro.product.cpu.abilist").trim().ifEmpty { null }
-                        a.exec("getprop ro.product.model").trim().ifEmpty { "Watch" }
-                    }
+        var round = 0
+        do {
+            val candidates = if (manual != null) listOf(manual) else findCandidates(if (round == 0) 5_000 else 3_000)
+            for (ep in candidates) {
+                _conn.value = Conn.Busy(if (round == 0) "Connecting to your watch…" else "Waking your watch's Wi-Fi…")
+                val result = tryConnect(ep)
+                result.onSuccess { model ->
+                    prefs.edit().putString("host", ep.host).putInt("port", ep.port).putBoolean("paired", true).apply()
+                    _conn.value = Conn.Connected(ep, model)
+                    say("Connected to $model")
+                    Diagnostics.note("connected to $ep after ${round + 1} round(s), woke=$woke")
+                    setUpSteadyConnection()
+                    refreshAppsInternal()
+                    return
                 }
+                lastError = result.exceptionOrNull()
+                if (lastError is AdbPairingRequiredException) break
             }
-            result.onSuccess { model ->
-                prefs.edit().putString("host", ep.host).putInt("port", ep.port)
-                    .putBoolean("paired", true).apply()
-                _conn.value = Conn.Connected(ep, model)
-                say("Connected to $model")
-                refreshAppsInternal()
-                return
+            if (manual != null || lastError is AdbPairingRequiredException) break
+            round++
+            if (System.currentTimeMillis() < deadline) {
+                _conn.value = Conn.Busy("Waking your watch's Wi-Fi…")
+                kotlinx.coroutines.delay(2_000)
             }
-            lastError = result.exceptionOrNull()
-        }
+        } while (System.currentTimeMillis() < deadline)
         _conn.value = Conn.Disconnected
         val e = lastError
-        say(
-            if (e is AdbPairingRequiredException) "This watch hasn't been paired with WristLoad yet. Tap Pair."
-            else "Couldn't connect: ${e?.message ?: "unknown error"}"
-        )
+        say(when {
+            e is AdbPairingRequiredException -> "This watch hasn't been paired with WristLoad yet. Tap Pair."
+            woke -> "Your watch didn't come onto Wi-Fi. Make sure its Wi-Fi isn't switched off and it's on the same network as your phone."
+            e == null -> "No watch found. Turn on Wireless debugging on the watch, then tap Connect. (Once the watch helper is installed, WristLoad does this for you.)"
+            else -> "Couldn't connect: ${e.message ?: "unknown error"}"
+        })
+    }
+
+    /** Watch screen size: 0 = normal, 1 = smaller, 2 = smallest (fits more of a phone app inside the circle). */
+    suspend fun watchSize(): Int? = withContext(Dispatchers.IO) {
+        if (_conn.value !is Conn.Connected) return@withContext null
+        adbLock.withLock {
+            runCatching {
+                val (phys, over) = parseDensity(adb().exec("wm density"))
+                when {
+                    over == null || phys == null || over >= phys -> 0
+                    over > phys * 0.72 -> 1
+                    else -> 2
+                }
+            }.getOrNull()
+        }
+    }
+
+    fun setWatchSize(level: Int) = viewModelScope.launch {
+        if (_conn.value !is Conn.Connected) { say("Connect to your watch first"); return@launch }
+        val out = withContext(Dispatchers.IO) {
+            adbLock.withLock {
+                runCatching {
+                    val phys = parseDensity(adb().exec("wm density")).first ?: error("Couldn't read the watch's screen size")
+                    adb().exec(if (level == 0) "wm density reset" else "wm density ${(phys * WATCH_SIZES[level]).toInt()}")
+                    Diagnostics.note("watch size $level (physical density $phys)")
+                }
+            }
+        }
+        out.onSuccess {
+            say(when (level) { 0 -> "Watch screen back to normal size"; 1 -> "Watch screen set to Smaller"; else -> "Watch screen set to Smallest" })
+        }.onFailure { say("Couldn't change the screen size: ${it.message}") }
+    }
+
+    /** "Physical density: 320\nOverride density: 240" → (320, 240). */
+    internal fun parseDensity(out: String): Pair<Int?, Int?> {
+        fun find(label: String) = Regex("""$label density:\s*(\d+)""").find(out)?.groupValues?.get(1)?.toIntOrNull()
+        return find("Physical") to find("Override")
+    }
+
+    /**
+     * Once per connection: make sure the watch helper is current and allowed to keep Wi-Fi and Wireless
+     * debugging on by itself (switch debugging back on, run without battery limits).
+     */
+    private suspend fun setUpSteadyConnection() {
+        val installed = withContext(Dispatchers.IO) {
+            adbLock.withLock {
+                runCatching { adb().exec("dumpsys package ${ctx.packageName} | grep versionCode=").trim() }.getOrDefault("")
+            }
+        }
+        val version = Regex("""versionCode=(\d+)""").find(installed)?.groupValues?.get(1)?.toLongOrNull()
+        if (version == null || version < bundledWatchVersion) {
+            say(if (version == null) "Adding the WristLoad helper to your watch so it stays connected…" else "Updating the watch helper…")
+            installWatchCompanion() // grants run when the install finishes
+        } else grantHelper()
+    }
+
+    private suspend fun grantHelper() = withContext(Dispatchers.IO) {
+        adbLock.withLock {
+            val pkg = ctx.packageName
+            for (cmd in listOf(
+                "pm grant $pkg android.permission.WRITE_SECURE_SETTINGS",
+                "pm grant $pkg android.permission.POST_NOTIFICATIONS",
+                "cmd deviceidle whitelist +$pkg",
+            )) runCatching { adb().exec(cmd) }.onSuccess { Diagnostics.note("$cmd → ${it.trim().take(80)}") }
+        }
+        WatchLink.wake(ctx) // start holding Wi-Fi right away
     }
 
     fun disconnect() = viewModelScope.launch(Dispatchers.IO) {
@@ -275,7 +355,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // Check right away when coming back to the app, then every 15 s. The small amount of
             // traffic also keeps the watch's Wi-Fi from going to sleep while WristLoad is open.
             if (_conn.value is Conn.Disconnected && isPaired) connectInternal(null, quiet = true)
+            var rounds = 0
             while (isActive && foreground) {
+                // Ask the watch to keep holding Wi-Fi while WristLoad is open (it lets go 5 min after the last ask).
+                if (_conn.value is Conn.Connected && rounds++ % RENEW_EVERY == 0) WatchLink.wake(ctx)
                 if (_conn.value is Conn.Connected && !_installing.value && !adbLock.isLocked && !ping()) autoReconnect()
                 kotlinx.coroutines.delay(KEEPALIVE_MS)
             }
@@ -505,6 +588,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 result.onSuccess { out ->
                     if (out.contains("Success")) {
                         ok++; setStatus(item.id, ItemStatus.Done)
+                        if (item.meta?.pkg == ctx.packageName) grantHelper()
                     } else {
                         setStatus(item.id, ItemStatus.Failed(friendlyError(out)))
                     }
@@ -751,6 +835,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private const val STALL_MS = 45_000L
         private const val KEEPALIVE_MS = 15_000L
         private const val PING_TIMEOUT_MS = 8_000L
-        private const val RECONNECT_TRIES = 3
+        private const val RECONNECT_TRIES = 2
+        private const val WAKE_WAIT_MS = 25_000L
+        private val WATCH_SIZES = floatArrayOf(1f, 0.8f, 0.62f)
+        private const val RENEW_EVERY = 8 // keep-alive rounds (15 s each) between Wi-Fi hold renewals
     }
 }

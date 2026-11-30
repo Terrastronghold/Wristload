@@ -92,7 +92,7 @@ class PcStreamTest {
     @Test
     fun watchAppIsBundled() {
         val vm = MainViewModel(app)
-        assertEquals(2L, vm.bundledWatchVersion)
+        assertEquals(3L, vm.bundledWatchVersion)
         assertEquals(1L, vm.bundledFaceVersion)
         val f = File(app.cacheDir, "w.apk")
         app.assets.open(MainViewModel.WATCH_APK_ASSET).use { i -> f.outputStream().use { i.copyTo(it) } }

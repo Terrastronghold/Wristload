@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:id="@+id/checkUpdate" android:title="Check for updates" />
+    <item android:id="@+id/watchSize" android:title="Watch screen size" />
     <item android:id="@+id/manual" android:title="Connect with IP:port" />
     <item android:id="@+id/help" android:title="Setup help" />
     <item android:id="@+id/forget" android:title="Forget watch" />

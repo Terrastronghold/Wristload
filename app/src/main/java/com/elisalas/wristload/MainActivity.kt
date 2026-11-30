@@ -178,6 +178,7 @@ class MainActivity : AppCompatActivity() {
                 R.id.forget -> confirmForget()
                 R.id.about -> showAbout()
                 R.id.report -> showReport(null)
+                R.id.watchSize -> showWatchSize()
             }
             true
         }
@@ -869,6 +870,29 @@ class MainActivity : AppCompatActivity() {
             )
             .setPositiveButton("Got it", null)
             .show()
+    }
+
+    /** Shrinks everything on the watch so phone apps (like YouTube) fit more inside the round screen. */
+    private fun showWatchSize() {
+        lifecycleScope.launch {
+            val current = vm.watchSize() ?: return@launch snack("Connect to your watch first")
+            var pick = current
+            MaterialAlertDialogBuilder(this@MainActivity)
+                .setTitle("Watch screen size")
+                .setSingleChoiceItems(arrayOf("Normal", "Smaller — phone apps fit better", "Smallest — most of a phone app fits"), current) { _, i -> pick = i }
+                .setMessage(null)
+                .setPositiveButton("Apply") { _, _ -> if (pick != current) vm.setWatchSize(pick) }
+                .setNegativeButton("Cancel", null)
+                .setNeutralButton("Why?") { _, _ ->
+                    MaterialAlertDialogBuilder(this@MainActivity)
+                        .setTitle("Fitting phone apps on the watch")
+                        .setMessage("Phone apps like YouTube are drawn for a big rectangle, so on the round watch they look zoomed in and the corners get cut off. " +
+                            "Smaller and Smallest shrink everything on the watch so more of the app fits.\n\n" +
+                            "This changes the whole watch, including the clock and menus. Set it back to Normal here any time.")
+                        .setPositiveButton("OK", null).show()
+                }
+                .show()
+        }
     }
 
     /** Explains a processor mismatch and points to the version that will run. */

@@ -88,6 +88,11 @@ class PhoneBatteryComplicationService : SuspendingComplicationDataSourceService(
 /** Receives battery reports from WristLoad on the phone. */
 class WatchListenerService : WearableListenerService() {
     override fun onMessageReceived(event: MessageEvent) {
+        if (event.path == WifiHold.WAKE) {
+            val minutes = event.data.firstOrNull()?.toInt()?.and(0xFF) ?: 5
+            WifiKeeperService.start(applicationContext, if (minutes > 0) minutes else 5, event.sourceNodeId)
+            return
+        }
         if (event.path == PhoneBattery.REPORT && event.data.isNotEmpty()) {
             val level = event.data[0].toInt() and 0xFF
             val charging = event.data.size > 1 && event.data[1].toInt() != 0

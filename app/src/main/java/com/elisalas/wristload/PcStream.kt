@@ -125,6 +125,7 @@ class WatchCommandService : WearableListenerService() {
         when (event.path) {
             PcStream.PATH -> PcStream.launch(applicationContext, fromWatch = true)
             BatteryReporter.REQUEST -> BatteryReporter.sendTo(applicationContext, event.sourceNodeId)
+            WatchLink.READY -> WatchLink.onReady(event.data)
         }
     }
 }

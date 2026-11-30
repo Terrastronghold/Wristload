@@ -68,3 +68,24 @@ class PhoneAppsTest {
         assertTrue(PhoneApps.abisOf(listOf(base)).isEmpty())
     }
 }
+
+class WatchLinkParseTest {
+    @org.junit.Test
+    fun readsTheWatchsAnnouncedAddress() {
+        org.junit.Assert.assertEquals(Endpoint("192.168.1.20", 37123), WatchLink.parse("192.168.1.20:37123"))
+        org.junit.Assert.assertEquals(Endpoint("10.0.0.5", 0), WatchLink.parse("10.0.0.5:0"))
+        org.junit.Assert.assertNull(WatchLink.parse(":0"))
+        org.junit.Assert.assertNull(WatchLink.parse("garbage"))
+    }
+}
+
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [34])
+class WatchSizeTest {
+    @org.junit.Test
+    fun readsWatchDensity() {
+        val vm = MainViewModel(androidx.test.core.app.ApplicationProvider.getApplicationContext())
+        org.junit.Assert.assertEquals(320 to 240, vm.parseDensity("Physical density: 320\nOverride density: 240\n"))
+        org.junit.Assert.assertEquals(340 to null, vm.parseDensity("Physical density: 340"))
+    }
+}
