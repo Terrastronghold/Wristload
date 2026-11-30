@@ -11,8 +11,8 @@ android {
         applicationId = "com.elisalas.wristload"
         minSdk = 30
         targetSdk = 35
-        versionCode = 11
-        versionName = "1.5.0"
+        versionCode = 12
+        versionName = "1.6.0"
         buildConfigField("String", "UPDATE_REPO", "\"${project.findProperty("updateRepo") ?: ""}\"")
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
@@ -66,6 +66,10 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("com.google.android.gms:play-services-wearable:19.0.0")
+    // Face maker: sign the personal watch faces it builds, and pick theme colors from a photo
+    implementation("com.android.tools.build:apksig:8.9.3")
+    implementation("androidx.palette:palette-ktx:1.0.0")
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.test:core:1.6.1")
@@ -78,12 +82,13 @@ val copyWearApk by tasks.registering(Copy::class) {
     into(layout.buildDirectory.dir("generated/wearApk"))
     rename { "wristload-watch.apk" }
 }
-// Ship Photo Face (the watch face) too.
+// Ship the watch faces too: Photo Face, plus the My Face 1-3 templates the face maker fills in.
 val copyFaceApk by tasks.registering(Copy::class) {
     dependsOn(":watchface:assembleRelease")
-    from(project(":watchface").layout.buildDirectory.file("outputs/apk/release/watchface-release.apk"))
+    val out = project(":watchface").layout.buildDirectory.dir("outputs/apk")
+    from(out.map { it.dir("photo/release") }) { include("*.apk"); rename { "photo-face.apk" } }
+    for (i in 1..3) from(out.map { it.dir("my$i/release") }) { include("*.apk"); rename { "my-face-$i.apk" } }
     into(layout.buildDirectory.dir("generated/wearApk"))
-    rename { "photo-face.apk" }
 }
 android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/wearApk"))
 tasks.named("preBuild") { dependsOn(copyWearApk, copyFaceApk) }

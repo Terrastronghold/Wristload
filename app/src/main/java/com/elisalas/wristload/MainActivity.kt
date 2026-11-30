@@ -139,11 +139,8 @@ class MainActivity : AppCompatActivity() {
         }
         val done = pcSteps().count { it.done }
         b.tilePcSub.text = if (done == 4) "Ready · double-press the top button" else "Setup: $done of 4 done"
-        val face = vm.apps.value?.firstOrNull { it.pkg == MainViewModel.FACE_PACKAGE }
-        b.tileFacesSub.text = when {
-            face != null -> "Photo Face installed"
-            else -> "Your photo, your colors"
-        }
+        val madeCount = madeSlots().size
+        b.tileFacesSub.text = if (madeCount > 0) "$madeCount made · tap to make more" else "Your picture, your colors"
     }
 
     private fun showEmptySlot() {
@@ -167,6 +164,7 @@ class MainActivity : AppCompatActivity() {
         b.tileApps.setOnClickListener { showPage(Page.APPS) }
         b.tilePc.setOnClickListener { showPage(Page.PC) }
         b.tileFaces.setOnClickListener { showPage(Page.FACES) }
+        b.facePickBtn.setOnClickListener { pickFacePicture() }
         for (empty in listOf(b.tileEmpty2, b.tileEmpty3)) empty.setOnClickListener { showEmptySlot() }
 
         b.toolbar.inflateMenu(R.menu.main)
@@ -331,46 +329,112 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    // ---------- Watch faces ----------
+
+    private var faceSlotForPick = 0 // 0 = first free slot
+
+    private val pickPicture = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) openFaceEditor(uri, faceSlotForPick)
+    }
+
+    private fun pickFacePicture(slot: Int = 0) {
+        faceSlotForPick = slot
+        pickPicture.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+
+    private fun madeSlots() = (1..FaceMaker.SLOTS).filter { FaceMaker.thumbFile(this, it).exists() }
+
+    private fun openFaceEditor(uri: Uri, preferredSlot: Int) {
+        lifecycleScope.launch {
+            val source = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { FaceMaker.loadUpright(this@MainActivity, uri) }.getOrNull()
+            } ?: return@launch snack("Couldn't open that picture")
+            showFaceEditor(source, preferredSlot)
+        }
+    }
+
+    private fun showFaceEditor(source: android.graphics.Bitmap, preferredSlot: Int) {
+        val d = com.elisalas.wristload.databinding.DialogFaceBinding.inflate(layoutInflater)
+        val made = madeSlots()
+        val slot0 = preferredSlot.takeIf { it in 1..FaceMaker.SLOTS } ?: ((1..FaceMaker.SLOTS).firstOrNull { it !in made } ?: 1)
+        d.slotGroup.check(listOf(d.slot1, d.slot2, d.slot3)[slot0 - 1].id)
+        val photoThemes = mutableMapOf<Crop, FaceTheme>()
+
+        fun spec(): FaceSpec {
+            val crop = when (d.cropGroup.checkedChipId) { d.cropTop.id -> Crop.TOP; d.cropBottom.id -> Crop.BOTTOM; else -> Crop.CENTER }
+            val theme = when (d.themeGroup.checkedChipId) { d.themeJade.id -> "jade"; d.themeClean.id -> "clean"; else -> "photo" }
+            val layout = if (d.layoutGroup.checkedChipId == d.layoutTop.id) "top" else "bottom"
+            val slot = when (d.slotGroup.checkedChipId) { d.slot2.id -> 2; d.slot3.id -> 3; else -> 1 }
+            return FaceSpec(slot, crop, theme, layout)
+        }
+        fun theme(s: FaceSpec, bg: android.graphics.Bitmap) =
+            if (s.themeId == "photo") photoThemes.getOrPut(s.crop) { FaceMaker.themeFrom(bg) } else FaceMaker.themeFor(s, bg)
+        fun refresh() {
+            val s = spec()
+            val bg = FaceMaker.cropSquare(source, s.crop)
+            d.preview.setImageBitmap(FaceMaker.preview(this, bg, theme(s, bg), s.layout))
+            d.slotNote.text = if (s.slot in made) "This replaces My Face ${s.slot}." else "Shows up on your watch as \"My Face ${s.slot}\"."
+        }
+        for (g in listOf(d.cropGroup, d.themeGroup, d.layoutGroup, d.slotGroup)) g.setOnCheckedStateChangeListener { _, _ -> refresh() }
+        refresh()
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Your watch face")
+            .setView(d.root)
+            .setPositiveButton("Put on my watch") { _, _ ->
+                val s = spec()
+                lifecycleScope.launch {
+                    snack("Making My Face ${s.slot}…")
+                    val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        runCatching {
+                            val bg = FaceMaker.cropSquare(source, s.crop)
+                            val t = theme(s, bg)
+                            FaceMaker.preview(this@MainActivity, bg, t, s.layout).let { p ->
+                                FaceMaker.thumbFile(this@MainActivity, s.slot).outputStream().use { p.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                            }
+                            FaceMaker.build(this@MainActivity, s, bg, t)
+                        }
+                    }
+                    result.onSuccess { apk ->
+                        renderFaces()
+                        if (vm.conn.value is Conn.Connected) {
+                            vm.installMadeFace(apk, "My Face ${s.slot}")
+                            showPage(Page.INSTALL)
+                        } else snack("Saved. Connect to your watch, then tap Install on My Face ${s.slot}.")
+                    }.onFailure { snack("Couldn't make the face: ${it.message}") }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun renderFaces() {
         val connected = vm.conn.value is Conn.Connected
         val apps = vm.apps.value
         val helper = apps?.firstOrNull { it.pkg == packageName }
         val helperOk = helper != null && (helper.version.toLongOrNull() ?: 0) >= vm.bundledWatchVersion
-        val face = apps?.firstOrNull { it.pkg == MainViewModel.FACE_PACKAGE }
-        val faceOk = face != null && (face.version.toLongOrNull() ?: 0) >= vm.bundledFaceVersion
+        val made = madeSlots()
+        val installed = (1..FaceMaker.SLOTS).filter { slot -> apps?.any { it.pkg == FaceMaker.packageOf(slot) } == true }
         val steps = listOf(
             Step(
                 "Update the watch helper",
                 when {
                     !connected -> "Connect to your watch first"
                     helperOk -> "Up to date · shows your phone's battery"
-                    else -> "Lets the face show your phone's battery"
+                    else -> "Lets your face show your phone's battery"
                 },
                 helperOk, if (helperOk) null else if (helper == null) "Install" else "Update",
             ) { if (connected) { vm.installWatchCompanion(); showPage(Page.INSTALL) } else vm.connect() },
             Step(
-                "Install Photo Face",
-                when {
-                    !connected -> "Connect to your watch first"
-                    faceOk -> "Installed"
-                    face != null -> "A newer version is ready"
-                    else -> "Adds the watch face to your watch"
-                },
-                faceOk, if (faceOk) null else if (face == null) "Install" else "Update",
-            ) { if (connected) { vm.installPhotoFace(); showPage(Page.INSTALL) } else vm.connect() },
+                "Make your face",
+                if (made.isEmpty()) "Pick a picture, choose colors, and it goes to your watch" else "${made.size} made · make another anytime",
+                installed.isNotEmpty(), if (made.isEmpty()) "Pick" else null,
+            ) { pickFacePicture() },
             Step(
                 "Put it on your watch",
-                "Touch and hold your watch face, swipe to the end, tap +, then choose Photo Face",
+                "Touch and hold your watch face, swipe to the end, tap +, then choose My Face",
                 false, null, null,
             ),
-            Step(
-                "Add your photo and theme",
-                "Galaxy Wearable app → Watch faces → Photo Face → Customize → pick your Photo, then a Theme",
-                false, "Open",
-            ) {
-                val launch = packageManager.getLaunchIntentForPackage("com.samsung.android.app.watchmanager")
-                if (launch != null) startActivity(launch) else snack("Open the Galaxy Wearable app on your phone")
-            },
         )
         b.faceSteps.removeAllViews()
         steps.forEachIndexed { i, s ->
@@ -385,10 +449,21 @@ class MainActivity : AppCompatActivity() {
             row.action.setOnClickListener { s.onAction?.invoke() }
             b.faceSteps.addView(row.root)
         }
-        b.faceThemes.text = "• Jade & Gold: made for your green-and-gold artwork\n" +
-            "• Clean white: goes with any photo\n\n" +
-            "Want a theme for another picture? Send it to Claude and it'll show up here after an update. " +
-            "In Customize you can also move the time to the top or bottom."
+
+        // Your faces
+        b.faceList.removeAllViews()
+        b.faceListCard.visibility = if (made.isEmpty()) View.GONE else View.VISIBLE
+        for (slot in made) {
+            val row = com.elisalas.wristload.databinding.ItemFaceBinding.inflate(layoutInflater, b.faceList, false)
+            val thumb = FaceMaker.thumbFile(this, slot)
+            row.thumb.setImageBitmap(android.graphics.BitmapFactory.decodeFile(thumb.path))
+            row.name.text = "My Face $slot"
+            row.sub.text = if (slot in installed) "On your watch" else if (connected) "Not on your watch yet" else "Made " +
+                android.text.format.DateUtils.getRelativeTimeSpanString(thumb.lastModified())
+            row.remake.setOnClickListener { pickFacePicture(slot) }
+            b.faceList.addView(row.root)
+        }
+        made.lastOrNull()?.let { b.facePreview.setImageBitmap(android.graphics.BitmapFactory.decodeFile(FaceMaker.thumbFile(this, it).path)) }
     }
 
     private fun renderPcCard() {

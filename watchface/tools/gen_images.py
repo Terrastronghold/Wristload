@@ -5,7 +5,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RES = os.path.join(HERE, "..", "src", "main", "res")
-D = os.path.join(RES, "drawable-nodpi")
+D = os.path.join(RES, "drawable-nodpi")  # shared (icons); per-variant images go to src/<variant>/res
 FONT = os.path.join(RES, "font")
 os.makedirs(D, exist_ok=True)
 S = 450
@@ -104,9 +104,12 @@ if __name__ == "__main__":
     sys.path.insert(0, HERE)
     from gen_watchface import THEMES
     icon_watch().save(os.path.join(D, "ic_watch.png")); icon_phone().save(os.path.join(D, "ic_phone.png"))
-    bg = default_bg(); bg.save(os.path.join(D, "default_bg.png"))
+    bg = default_bg()
     jade = [hexa(c) for c in THEMES[0][2]]
-    preview(bg, jade).save(os.path.join(D, "preview.png"))
+    for variant, name in (("photo", "default_bg.png"), ("my", "user_bg.png")):
+        vd = os.path.join(RES, "..", "..", variant, "res", "drawable-nodpi"); os.makedirs(vd, exist_ok=True)
+        bg.save(os.path.join(vd, name))
+        preview(bg, jade).save(os.path.join(vd, "preview.png"))
     os.makedirs("/tmp/shots", exist_ok=True)
     preview(bg, jade, layout="top").save("/tmp/shots/face_top.png")
     preview(bg, jade).save("/tmp/shots/face_bottom.png")

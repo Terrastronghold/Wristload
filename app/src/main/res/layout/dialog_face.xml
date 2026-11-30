@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="24dp"
+        android:paddingTop="8dp">
+
+        <ImageView
+            android:id="@+id/preview"
+            android:layout_width="230dp"
+            android:layout_height="230dp"
+            android:layout_gravity="center_horizontal"
+            android:contentDescription="Watch face preview" />
+
+        <TextView style="@style/ChipLabel" android:text="Show which part of the picture" />
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/cropGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:selectionRequired="true"
+            app:singleSelection="true">
+            <com.google.android.material.chip.Chip android:id="@+id/cropTop" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Top" />
+            <com.google.android.material.chip.Chip android:id="@+id/cropCenter" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" android:text="Middle" />
+            <com.google.android.material.chip.Chip android:id="@+id/cropBottom" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Bottom" />
+        </com.google.android.material.chip.ChipGroup>
+
+        <TextView style="@style/ChipLabel" android:text="Colors" />
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/themeGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:selectionRequired="true"
+            app:singleSelection="true">
+            <com.google.android.material.chip.Chip android:id="@+id/themePhoto" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" android:text="From your picture" />
+            <com.google.android.material.chip.Chip android:id="@+id/themeJade" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Jade &amp; Gold" />
+            <com.google.android.material.chip.Chip android:id="@+id/themeClean" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Clean white" />
+        </com.google.android.material.chip.ChipGroup>
+
+        <TextView style="@style/ChipLabel" android:text="Time" />
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/layoutGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:selectionRequired="true"
+            app:singleSelection="true">
+            <com.google.android.material.chip.Chip android:id="@+id/layoutBottom" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" android:text="At the bottom" />
+            <com.google.android.material.chip.Chip android:id="@+id/layoutTop" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="At the top" />
+        </com.google.android.material.chip.ChipGroup>
+
+        <TextView style="@style/ChipLabel" android:text="Save as" />
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/slotGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:selectionRequired="true"
+            app:singleSelection="true">
+            <com.google.android.material.chip.Chip android:id="@+id/slot1" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="My Face 1" />
+            <com.google.android.material.chip.Chip android:id="@+id/slot2" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="My Face 2" />
+            <com.google.android.material.chip.Chip android:id="@+id/slot3" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="My Face 3" />
+        </com.google.android.material.chip.ChipGroup>
+
+        <TextView
+            android:id="@+id/slotNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="?android:attr/textColorSecondary" />
+    </LinearLayout>
+</ScrollView>

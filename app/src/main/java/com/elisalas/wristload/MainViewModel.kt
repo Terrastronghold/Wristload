@@ -275,6 +275,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Installs Photo Face, the watch face that ships inside WristLoad. */
     fun installPhotoFace() = installBundled(FACE_APK_ASSET, "Photo Face")
 
+    /** Installs a watch face the face maker just built. */
+    fun installMadeFace(apk: File, label: String) = viewModelScope.launch {
+        if (_conn.value !is Conn.Connected) { say("Connect to your watch first"); return@launch }
+        val ok = withContext(Dispatchers.IO) {
+            runCatching {
+                val id = ids.incrementAndGet()
+                val file = queueFile(id)
+                apk.copyTo(file, overwrite = true)
+                enqueue(id, label, file)
+            }.onFailure { say("Couldn't prepare $label: ${it.message}") }.isSuccess
+        }
+        if (ok) installAll()
+    }
+
     private fun installBundled(asset: String, label: String) = viewModelScope.launch {
         if (_conn.value !is Conn.Connected) { say("Connect to your watch first"); return@launch }
         val ok = withContext(Dispatchers.IO) {

@@ -31,8 +31,14 @@ Android phone app (Kotlin, Views) that installs/manages apps on Eli's Galaxy Wat
   - Validate with Google's validator: build from github.com/google/watchface
     `third_party/wff/specification/validator` (javac + libs/*.jar, docs.zip of `documents/`), run
     `... DWFValidationApplication 4 watchface/src/main/res/raw/watchface.xml`.
-  - Copyright: Eli's photos with known characters must NOT be embedded — only themes (colors) made to match;
-    he adds the photo himself in the photo slot.
+  - Flavors: `photo` (Photo Face, WFF v4 photo slot — Eli's Galaxy Wearable didn't offer the picker, so it's
+    no longer shown in the UI) and `my1..my3` (WFF v2 templates with `user_bg.png` + a "photo" ColorOption).
+  - FACE MAKER (app `FaceMaker.kt`): user picks a picture IN WRISTLOAD → crop square → Palette theme →
+    rewrites template APK entries (`res/drawable-nodpi-v4/user_bg.png`, `preview.png`, `res/raw/watchface.xml`)
+    → signs with apksig using a per-phone key (`face_key.pk8`) → installs via the queue. Stable entry paths
+    depend on `android.enableResourceOptimizations=false` in gradle.properties — keep it.
+  - Copyright: Claude must not embed Eli's pictures of known characters — the face maker on his phone does
+    that from his own gallery; Claude only ships templates and color themes.
 
 ## Phone battery on the watch face
 Watch `PhoneBatteryComplicationService` reads the last value; if >5 min old it messages the phone
@@ -62,6 +68,7 @@ can't launch apps on Galaxy Watch — use Home-key double press or the tile. On 
 - 1.1.1: first build that reads the `updates` branch (Eli installed it by hand).
 - 1.2.0: split-APK bundles (.apkm/.xapk/.apks) — added so Eli can try the official Claude phone app on his Galaxy Watch 9.
 - 1.3.0: PC Stream — watch app (Home double-press / tile) that makes the phone open Artemis into the PC stream.
+- 1.6.0: face maker — pick a picture in WristLoad, auto colors, live preview, My Face 1-3.
 - 1.5.0: Watch faces tile — Photo Face (photo slot + "Jade & Gold" theme for Eli's green/gold art + Clean white),
   phone battery complication; watch helper v2.
 - 1.4.3: corrected watch button path for Watch 9 (Buttons and gestures).
