@@ -933,6 +933,66 @@
                             <com.google.android.material.chip.Chip android:id="@+id/themeClean" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Clean white" app:chipIcon="@drawable/circle" app:chipIconTint="#E0E0E0" app:chipIconVisible="true" />
                         </com.google.android.material.chip.ChipGroup>
 
+                        <HorizontalScrollView
+                            android:id="@+id/accentScroll"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:scrollbars="none">
+                            <LinearLayout
+                                android:id="@+id/accentRow"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:orientation="horizontal" />
+                        </HorizontalScrollView>
+
+                        <TextView style="@style/ChipLabel" android:text="Clock font" />
+                        <com.google.android.material.chip.ChipGroup
+                            android:id="@+id/fontGroup"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            app:selectionRequired="true"
+                            app:singleSelection="true">
+                            <com.google.android.material.chip.Chip android:id="@+id/fontModern" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" android:text="10:08  Modern" />
+                            <com.google.android.material.chip.Chip android:id="@+id/fontClassic" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="10:08  Classic" />
+                            <com.google.android.material.chip.Chip android:id="@+id/fontBold" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="10:08  Tall" />
+                        </com.google.android.material.chip.ChipGroup>
+
+                        <TextView style="@style/ChipLabel" android:text="Text size" />
+                        <com.google.android.material.button.MaterialButtonToggleGroup
+                            android:id="@+id/sizeToggle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            app:selectionRequired="true"
+                            app:singleSelection="true">
+                            <com.google.android.material.button.MaterialButton android:id="@+id/sizeS" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="Small" />
+                            <com.google.android.material.button.MaterialButton android:id="@+id/sizeM" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="Medium" />
+                            <com.google.android.material.button.MaterialButton android:id="@+id/sizeL" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="Large" />
+                        </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                        <TextView style="@style/ChipLabel" android:text="Shade behind the text" />
+                        <com.google.android.material.button.MaterialButtonToggleGroup
+                            android:id="@+id/shadeToggle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            app:selectionRequired="true"
+                            app:singleSelection="true">
+                            <com.google.android.material.button.MaterialButton android:id="@+id/shadeNone" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="None" />
+                            <com.google.android.material.button.MaterialButton android:id="@+id/shadeSoft" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="Soft" />
+                            <com.google.android.material.button.MaterialButton android:id="@+id/shadeStrong" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="Strong" />
+                        </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                        <TextView style="@style/ChipLabel" android:text="Battery rings" />
+                        <com.google.android.material.button.MaterialButtonToggleGroup
+                            android:id="@+id/ringsToggle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            app:selectionRequired="true"
+                            app:singleSelection="true">
+                            <com.google.android.material.button.MaterialButton android:id="@+id/ringsThin" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="Thin" />
+                            <com.google.android.material.button.MaterialButton android:id="@+id/ringsBold" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="Bold" />
+                        </com.google.android.material.button.MaterialButtonToggleGroup>
+
                         <TextView style="@style/ChipLabel" android:text="Time" />
                         <com.google.android.material.button.MaterialButtonToggleGroup
                             android:id="@+id/layoutToggle"

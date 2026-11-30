@@ -130,7 +130,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val isPaired: Boolean get() = prefs.getBoolean("paired", false)
 
     private fun adb() = WatchAdb.get(ctx)
-    private fun say(msg: String) { _messages.tryEmit(msg) }
+    private fun say(msg: String) { Diagnostics.note("msg: $msg"); _messages.tryEmit(msg) }
+
+    /** Watch-side log lines about watch faces and WristLoad (for "Report a problem"). */
+    suspend fun watchFaceLog(): String = withContext(Dispatchers.IO) {
+        if (_conn.value !is Conn.Connected) return@withContext "(watch not connected)"
+        adbLock.withLock {
+            runCatching {
+                val model = adb().exec("getprop ro.product.model").trim()
+                val wear = adb().exec("getprop ro.build.version.release").trim()
+                val faces = adb().exec("pm list packages com.elisalas").trim()
+                val log = adb().exec("logcat -d -t 4000 *:W").lineSequence()
+                    .filter { l -> listOf("watchface", "WatchFace", "wff", "Wff", "elisalas", "Complication", "FATAL").any { it in l } }
+                    .toList().takeLast(60).joinToString("\n")
+                "Watch: $model · Wear OS $wear\n$faces\n--- watch log ---\n${log.ifBlank { "(nothing relevant)" }}"
+            }.getOrElse { "(couldn't read watch log: ${it.message})" }
+        }
+    }
 
     // ---------- Pairing & connection ----------
 
@@ -449,6 +465,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 watchdog.cancel()
+                Diagnostics.note("install ${item.name}: ${result.getOrNull()?.take(120) ?: result.exceptionOrNull()?.toString()}")
                 result.onSuccess { out ->
                     if (out.contains("Success")) {
                         ok++; setStatus(item.id, ItemStatus.Done)

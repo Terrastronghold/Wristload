@@ -65,16 +65,37 @@ object FaceParts {
 }
 
 /** What the user chose in the face maker. */
+/** Lookups for the style options (watch-face font resource, sizes, shade strength, ring width). */
+object FaceStyle {
+    fun fontRes(font: String) = when (font) { "classic" -> "dmserif"; "bold" -> "bebas"; else -> "poppins_semibold" }
+    fun appFont(font: String) = when (font) { "classic" -> R.font.dmserif; "bold" -> R.font.bebas; else -> R.font.poppins_semibold }
+    /** Clock size; Bebas is a tall, narrow font, so it's drawn larger to match. */
+    fun timeSize(size: String, font: String): Int {
+        val base = when (size) { "s" -> 82; "l" -> 112; else -> 98 }
+        return if (font == "bold") (base * 1.22f).toInt() else base
+    }
+    fun dateSize(size: String) = when (size) { "s" -> 18; "l" -> 23; else -> 20 }
+    fun shadeAlpha(shade: String) = when (shade) { "none" -> 0x00; "strong" -> 0xD9; else -> 0xA6 }
+    fun ringWidth(rings: String) = if (rings == "bold") 9 else 5
+}
+
 data class FaceSpec(
     val slot: Int,                  // 1..3 → "My Face <slot>"
     val crop: CropState = CropState(),
     val themeId: String = "photo",  // photo | jade | clean
     val layout: String = "bottom",  // bottom | top
     val show: Set<String> = FaceParts.DEFAULT,
+    val font: String = "modern",    // modern | classic | bold
+    val size: String = "m",         // s | m | l  (clock and text size)
+    val shade: String = "soft",     // none | soft | strong  (dark fade behind the text)
+    val rings: String = "thin",     // thin | bold
+    val accent: Int? = null,        // a color picked from the picture (null = automatic)
 ) {
     fun toJson(): String = org.json.JSONObject()
         .put("slot", slot).put("cx", crop.cx.toDouble()).put("cy", crop.cy.toDouble()).put("zoom", crop.zoom.toDouble())
-        .put("theme", themeId).put("layout", layout).put("show", org.json.JSONArray(show.toList())).toString()
+        .put("theme", themeId).put("layout", layout).put("show", org.json.JSONArray(show.toList()))
+        .put("font", font).put("size", size).put("shade", shade).put("rings", rings)
+        .apply { if (accent != null) put("accent", accent) }.toString()
 
     companion object {
         fun fromJson(j: String): FaceSpec = org.json.JSONObject(j).let { o ->
@@ -84,6 +105,8 @@ data class FaceSpec(
                 CropState(o.optDouble("cx", .5).toFloat(), o.optDouble("cy", .5).toFloat(), o.optDouble("zoom", 1.0).toFloat()),
                 o.optString("theme", "photo"), o.optString("layout", "bottom"),
                 if (arr == null) FaceParts.DEFAULT else (0 until arr.length()).map { arr.getString(it) }.toSet(),
+                o.optString("font", "modern"), o.optString("size", "m"), o.optString("shade", "soft"),
+                o.optString("rings", "thin"), if (o.has("accent")) o.getInt("accent") else null,
             )
         }
     }
@@ -194,7 +217,38 @@ object FaceMaker {
     fun themeFor(spec: FaceSpec, bmp: Bitmap) = when (spec.themeId) {
         "jade" -> FaceTheme.JADE
         "clean" -> FaceTheme.CLEAN
-        else -> themeFrom(bmp)
+        else -> spec.accent?.let { themeFromAccent(it, bmp) } ?: themeFrom(bmp)
+    }
+
+    /** A theme built around a color the user tapped. */
+    fun themeFromAccent(color: Int, bmp: Bitmap? = null): FaceTheme {
+        val hsl = FloatArray(3); ColorUtils.colorToHSL(color, hsl)
+        val accent = hsl(hsl[0], hsl[1].coerceIn(0.4f, 0.9f), hsl[2].coerceIn(0.58f, 0.78f))
+        val others = bmp?.let { swatches(it) }.orEmpty().filter { c ->
+            val h = FloatArray(3); ColorUtils.colorToHSL(c, h); hueGap(h[0], hsl[0]) > 40f
+        }
+        val phoneHue = others.firstOrNull()?.let { val h = FloatArray(3); ColorUtils.colorToHSL(it, h); h[0] } ?: ((hsl[0] + 150f) % 360f)
+        return FaceTheme(
+            time = hsl(hsl[0], 0.35f, 0.96f), accent = accent, phone = hsl(phoneHue, 0.65f, 0.62f),
+            label = hsl(hsl[0], 0.18f, 0.92f),
+            track = ColorUtils.setAlphaComponent(hsl(hsl[0], hsl[1].coerceIn(0.3f, 0.7f), 0.45f), 0x55),
+        )
+    }
+
+    /** Up to 6 distinct, readable colors from the picture for the user to choose from. */
+    fun swatches(bmp: Bitmap): List<Int> {
+        val p = Palette.from(bmp).maximumColorCount(24).generate()
+        val raw = listOfNotNull(p.vibrantSwatch, p.lightVibrantSwatch, p.darkVibrantSwatch, p.mutedSwatch,
+            p.lightMutedSwatch, p.darkMutedSwatch, p.dominantSwatch) + p.swatches.sortedByDescending { it.population }
+        val out = mutableListOf<Int>()
+        for (sw in raw) {
+            val h = sw.hsl
+            val c = hsl(h[0], h[1].coerceIn(0.35f, 0.9f), h[2].coerceIn(0.58f, 0.78f))
+            val hh = FloatArray(3); ColorUtils.colorToHSL(c, hh)
+            if (out.none { o -> val oh = FloatArray(3); ColorUtils.colorToHSL(o, oh); hueGap(oh[0], hh[0]) < 18f && abs(oh[1] - hh[1]) < .25f }) out += c
+            if (out.size == 6) break
+        }
+        return out
     }
 
     private fun hsl(h: Float, s: Float, l: Float) = ColorUtils.HSLToColor(floatArrayOf(h, s, l))
@@ -202,38 +256,40 @@ object FaceMaker {
 
     // ---------- Preview (also used as the watch's face-picker thumbnail) ----------
 
-    fun preview(ctx: Context, bg: Bitmap, theme: FaceTheme, layout: String, show: Set<String> = FaceParts.DEFAULT, now: Date = Date()): Bitmap {
+    fun preview(ctx: Context, bg: Bitmap, theme: FaceTheme, spec: FaceSpec, now: Date = Date()): Bitmap {
         val s = SIZE.toFloat()
         val out = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
         c.clipPath(Path().apply { addCircle(s / 2, s / 2, s / 2, Path.Direction.CW) })
         c.drawBitmap(bg, null, RectF(0f, 0f, s, s), Paint(Paint.FILTER_BITMAP_FLAG))
-        c.drawBitmap(chrome(ctx, theme, layout, show, now), 0f, 0f, null)
+        c.drawBitmap(chrome(ctx, theme, spec, now), 0f, 0f, null)
         return out
     }
 
     /** Everything drawn over the picture (shade, rings, time, labels) on a transparent 450px square. */
-    fun chrome(ctx: Context, theme: FaceTheme, layout: String, show: Set<String> = FaceParts.DEFAULT, now: Date = Date()): Bitmap {
+    fun chrome(ctx: Context, theme: FaceTheme, spec: FaceSpec, now: Date = Date()): Bitmap {
+        val layout = spec.layout; val show = spec.show
         val s = SIZE.toFloat()
         val out = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
         c.clipPath(Path().apply { addCircle(s / 2, s / 2, s / 2, Path.Direction.CW) })
         val (y0, h) = if (layout == "top") 0f to 250f else 200f to 250f
         c.drawRect(0f, y0, s, y0 + h, Paint().apply {
-            shader = if (layout == "top") LinearGradient(0f, y0 + h, 0f, y0, 0, 0xA6000000.toInt(), Shader.TileMode.CLAMP)
-            else LinearGradient(0f, y0, 0f, y0 + h, 0, 0xA6000000.toInt(), Shader.TileMode.CLAMP)
+            val shadeColor = FaceStyle.shadeAlpha(spec.shade) shl 24
+            shader = if (layout == "top") LinearGradient(0f, y0 + h, 0f, y0, 0, shadeColor, Shader.TileMode.CLAMP)
+            else LinearGradient(0f, y0, 0f, y0 + h, 0, shadeColor, Shader.TileMode.CLAMP)
         })
         fun ring(start: Float, sweep: Float, color: Int) {
-            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 5f; strokeCap = Paint.Cap.ROUND; this.color = color }
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = FaceStyle.ringWidth(spec.rings).toFloat(); strokeCap = Paint.Cap.ROUND; this.color = color }
             c.drawArc(RectF(12f, 12f, s - 12f, s - 12f), start - 90f, sweep, false, p)
         }
-        val semi = ResourcesCompat.getFont(ctx, R.font.poppins_semibold)
+        val semi = ResourcesCompat.getFont(ctx, FaceStyle.appFont(spec.font))
         val med = ResourcesCompat.getFont(ctx, R.font.poppins_medium)
         val cal = Calendar.getInstance().apply { time = now }
         val is24 = android.text.format.DateFormat.is24HourFormat(ctx)
         val hour = cal.get(if (is24) Calendar.HOUR_OF_DAY else Calendar.HOUR).let { if (!is24 && it == 0) 12 else it }
-        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = semi; textSize = 98f; color = theme.time; textAlign = Paint.Align.CENTER }
-        val dp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = med; textSize = 20f; color = theme.accent; textAlign = Paint.Align.CENTER }
+        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = semi; textSize = FaceStyle.timeSize(spec.size, spec.font).toFloat(); color = theme.time; textAlign = Paint.Align.CENTER }
+        val dp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = med; textSize = FaceStyle.dateSize(spec.size).toFloat(); color = theme.accent; textAlign = Paint.Align.CENTER }
         val (timeY, dateY) = if (layout == "top") 78f to 48f else 262f to 372f
         c.drawText("%02d:%02d".format(hour, cal.get(Calendar.MINUTE)), s / 2, timeY + 56f - (tp.descent() + tp.ascent()) / 2, tp)
         if (FaceParts.DATE in show) {
@@ -282,7 +338,7 @@ object FaceMaker {
         val signed = File(dir, "my-face-${spec.slot}.apk")
         val replace = mapOf(
             BG_ENTRY to png(bg),
-            PREVIEW_ENTRY to png(preview(ctx, bg, theme, spec.layout, spec.show)),
+            PREVIEW_ENTRY to png(preview(ctx, bg, theme, spec)),
             XML_ENTRY to null, // patched below
         )
         ZipFile(template).use { zin ->
@@ -316,6 +372,13 @@ object FaceMaker {
         var out = xml.replace(Regex("""(<ColorOption id="photo"[^>]*colors=")[^"]*(")""")) { it.groupValues[1] + theme.toWff() + it.groupValues[2] }
         out = out.replace(Regex("""(<ColorConfiguration id="theme"[^>]*defaultValue=")[^"]*(")""")) { it.groupValues[1] + spec.themeId + it.groupValues[2] }
         out = out.replace(Regex("""(<ListConfiguration id="layout" displayName[^>]*defaultValue=")[^"]*(")""")) { it.groupValues[1] + spec.layout + it.groupValues[2] }
+        // Style: clock font + size, date size, shade strength, ring width
+        out = out.replace(Regex("""(<TimeText[^>]*>\s*<Font family=")[^"]*(" size=")98(")""")) {
+            it.groupValues[1] + FaceStyle.fontRes(spec.font) + it.groupValues[2] + FaceStyle.timeSize(spec.size, spec.font) + it.groupValues[3]
+        }
+        out = out.replace("""size="20"""", """size="${FaceStyle.dateSize(spec.size)}"""")
+        out = out.replace("#A6000000", "#%02X000000".format(FaceStyle.shadeAlpha(spec.shade)))
+        out = out.replace("""thickness="5"""", """thickness="${FaceStyle.ringWidth(spec.rings)}"""")
         // Remove the parts that are switched off
         for (part in FaceParts.ALL) if (part !in spec.show) {
             out = out.replace(Regex("\\n<!--OPT:$part-->.*?\\n<!--/OPT:$part-->", RegexOption.DOT_MATCHES_ALL), "")

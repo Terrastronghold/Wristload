@@ -56,6 +56,26 @@ class FaceMakerTest {
     }
 
     @Test
+    fun everyStyleProducesAPatchedFace() {
+        val xml = File("../watchface/src/my/res/raw/watchface.xml").readText()
+        val bg = FaceMaker.cropSquare(samplePhoto(), CropState())
+        val out = File("/tmp/shots/styles").apply { mkdirs() }
+        var n = 0
+        for (font in listOf("modern", "classic", "bold")) for (size in listOf("s", "m", "l"))
+            for (shade in listOf("none", "soft", "strong")) for (rings in listOf("thin", "bold")) {
+                val spec = FaceSpec(slot = 1, font = font, size = size, shade = shade, rings = rings, accent = Color.rgb(200, 40, 90))
+                val theme = FaceMaker.themeFor(spec, bg)
+                val patched = FaceMaker.patchXml(xml, theme, spec)
+                assertTrue(patched.contains(FaceStyle.fontRes(font)))
+                assertTrue(patched.contains("size=\"${FaceStyle.timeSize(size, font)}\""))
+                File(out, "$font-$size-$shade-$rings.xml").writeText(patched); n++
+            }
+        assertEquals(54, n)
+        val custom = FaceSpec(2, CropState(), "photo", "top", setOf(FaceParts.DATE), "bold", "l", "strong", "bold", 0x123456)
+        assertEquals(custom, FaceSpec.fromJson(custom.toJson()))
+    }
+
+    @Test
     fun specSurvivesSaving() {
         val spec = FaceSpec(3, CropState(0.3f, 0.6f, 2.5f), "jade", "top", setOf(FaceParts.STEPS))
         assertEquals(spec, FaceSpec.fromJson(spec.toJson()))

@@ -4,5 +4,6 @@
     <item android:id="@+id/manual" android:title="Connect with IP:port" />
     <item android:id="@+id/help" android:title="Setup help" />
     <item android:id="@+id/forget" android:title="Forget watch" />
+    <item android:id="@+id/report" android:title="Report a problem" />
     <item android:id="@+id/about" android:title="About" />
 </menu>

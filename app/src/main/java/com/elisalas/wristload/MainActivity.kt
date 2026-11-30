@@ -25,6 +25,7 @@ import com.elisalas.wristload.databinding.ItemQueueBinding
 import com.elisalas.wristload.databinding.ItemStepBinding
 import androidx.activity.OnBackPressedCallback
 import com.google.android.material.color.DynamicColors
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -152,6 +153,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Diagnostics.install(this)
         DynamicColors.applyToActivityIfAvailable(this)
         super.onCreate(savedInstanceState)
         b = ActivityMainBinding.inflate(layoutInflater)
@@ -175,6 +177,7 @@ class MainActivity : AppCompatActivity() {
                 R.id.help -> showHelp()
                 R.id.forget -> confirmForget()
                 R.id.about -> showAbout()
+                R.id.report -> showReport(null)
             }
             true
         }
@@ -261,6 +264,7 @@ class MainActivity : AppCompatActivity() {
         showPage(savedInstanceState?.getString("page")?.let { runCatching { Page.valueOf(it) }.getOrNull() } ?: Page.HOME, animate = false)
 
         if (savedInstanceState == null) {
+            Diagnostics.takeCrash(this)?.let { showReport(it) }
             handleIncoming(intent)
             // Reconnect automatically to a previously paired watch.
             if (!vm.isPaired) showHelp()
@@ -338,9 +342,15 @@ class MainActivity : AppCompatActivity() {
     private val pickPicture = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null) return@registerForActivityResult
         lifecycleScope.launch {
-            val src = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { FaceMaker.limit(FaceMaker.loadUpright(this@MainActivity, uri)) }.getOrNull()
-            } ?: return@launch snack("Couldn't open that picture")
+            snack("Opening picture…")
+            val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try { Result.success(FaceMaker.limit(FaceMaker.loadUpright(this@MainActivity, uri))) }
+                catch (t: Throwable) { Result.failure(t) } // includes running out of memory on huge pictures
+            }
+            val src = loaded.getOrElse {
+                Diagnostics.note("open picture failed: ${Diagnostics.stack(it)}")
+                return@launch snack("Couldn't open that picture (${it.javaClass.simpleName}). Menu → Report a problem has details.")
+            }
             if (pickingForEditor && page == Page.EDITOR) {
                 editorSource = src; editorPhotoTheme = null
                 b.cropView.source = src; b.cropView.crop = CropState()
@@ -365,12 +375,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openEditor(slot: Int, source: android.graphics.Bitmap, spec: FaceSpec) {
-        editorSlot = slot; editorSource = source; editorPhotoTheme = null
+        editorSlot = slot; editorSource = source; editorPhotoTheme = null; editorAccent = null
         b.cropView.source = source
         b.cropView.crop = spec.crop
         b.themeGroup.check(when (spec.themeId) { "jade" -> b.themeJade.id; "clean" -> b.themeClean.id; else -> b.themePhoto.id })
         b.layoutToggle.check(if (spec.layout == "top") b.layoutTop.id else b.layoutBottom.id)
         partChips().forEach { (part, chip) -> chip.isChecked = part in spec.show }
+        b.fontGroup.check(when (spec.font) { "classic" -> b.fontClassic.id; "bold" -> b.fontBold.id; else -> b.fontModern.id })
+        b.sizeToggle.check(when (spec.size) { "s" -> b.sizeS.id; "l" -> b.sizeL.id; else -> b.sizeM.id })
+        b.shadeToggle.check(when (spec.shade) { "none" -> b.shadeNone.id; "strong" -> b.shadeStrong.id; else -> b.shadeSoft.id })
+        b.ringsToggle.check(if (spec.rings == "bold") b.ringsBold.id else b.ringsThin.id)
+        editorAccent = spec.accent
         showPage(Page.EDITOR)
         b.toolbar.title = "My Face $slot"
         refreshEditor()
@@ -381,17 +396,53 @@ class MainActivity : AppCompatActivity() {
         FaceParts.HEART to b.partHeart, FaceParts.STEPS to b.partSteps,
     )
 
+    private var editorAccent: Int? = null
+
     private fun editorSpec() = FaceSpec(
         slot = editorSlot,
         crop = b.cropView.crop,
         themeId = when (b.themeGroup.checkedChipId) { b.themeJade.id -> "jade"; b.themeClean.id -> "clean"; else -> "photo" },
         layout = if (b.layoutToggle.checkedButtonId == b.layoutTop.id) "top" else "bottom",
         show = partChips().filter { it.second.isChecked }.map { it.first }.toSet(),
+        font = when (b.fontGroup.checkedChipId) { b.fontClassic.id -> "classic"; b.fontBold.id -> "bold"; else -> "modern" },
+        size = when (b.sizeToggle.checkedButtonId) { b.sizeS.id -> "s"; b.sizeL.id -> "l"; else -> "m" },
+        shade = when (b.shadeToggle.checkedButtonId) { b.shadeNone.id -> "none"; b.shadeStrong.id -> "strong"; else -> "soft" },
+        rings = if (b.ringsToggle.checkedButtonId == b.ringsBold.id) "bold" else "thin",
+        accent = editorAccent,
     )
 
-    private fun editorTheme(spec: FaceSpec, bg: android.graphics.Bitmap): FaceTheme =
-        if (spec.themeId == "photo") editorPhotoTheme ?: FaceMaker.themeFrom(bg).also { editorPhotoTheme = it }
-        else FaceMaker.themeFor(spec, bg)
+    /** Color dots from the picture; tapping one builds the colors around it. */
+    private fun renderAccentRow(bg: android.graphics.Bitmap, show: Boolean) {
+        b.accentScroll.visibility = if (show) View.VISIBLE else View.GONE
+        if (!show) return
+        b.accentRow.removeAllViews()
+        val d = resources.displayMetrics.density
+        val options = listOf<Int?>(null) + FaceMaker.swatches(bg)
+        for (c in options) {
+            val selected = c == editorAccent
+            val dot = android.widget.TextView(this).apply {
+                val size = (40 * d).toInt()
+                layoutParams = android.widget.LinearLayout.LayoutParams(size, size).apply { marginEnd = (10 * d).toInt() }
+                gravity = android.view.Gravity.CENTER
+                text = if (c == null) "Auto" else ""
+                textSize = 10f
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(c ?: 0x00000000)
+                    setStroke(((if (selected) 3 else 1) * d).toInt(), if (selected) MaterialColors.getColor(this@apply.let { b.root }, com.google.android.material.R.attr.colorPrimary) else 0x55888888)
+                }
+                contentDescription = if (c == null) "Automatic colors" else "Use this color"
+                setOnClickListener { editorAccent = c; refreshEditor() }
+            }
+            b.accentRow.addView(dot)
+        }
+    }
+
+    private fun editorTheme(spec: FaceSpec, bg: android.graphics.Bitmap): FaceTheme = when {
+        spec.themeId != "photo" -> FaceMaker.themeFor(spec, bg)
+        spec.accent != null -> FaceMaker.themeFromAccent(spec.accent, bg)
+        else -> editorPhotoTheme ?: FaceMaker.themeFrom(bg).also { editorPhotoTheme = it }
+    }
 
     /** Redraws the face over the picture; "From your picture" colors follow what's in the circle. */
     private fun refreshEditor(recolor: Boolean = false) {
@@ -400,8 +451,9 @@ class MainActivity : AppCompatActivity() {
         val spec = editorSpec()
         val bg = FaceMaker.cropSquare(src, spec.crop)
         val theme = editorTheme(spec, bg)
-        if (editorPhotoTheme != null) b.themePhoto.chipIconTint = ColorStateList.valueOf(editorPhotoTheme!!.accent)
-        b.cropView.overlay = FaceMaker.chrome(this, theme, spec.layout, spec.show)
+        if (spec.themeId == "photo") b.themePhoto.chipIconTint = ColorStateList.valueOf(theme.accent)
+        renderAccentRow(bg, spec.themeId == "photo")
+        b.cropView.overlay = FaceMaker.chrome(this, theme, spec)
         b.editorSave.text = if (editorSlot in madeSlots()) "Save and update My Face $editorSlot" else "Save and put on my watch"
     }
 
@@ -414,7 +466,7 @@ class MainActivity : AppCompatActivity() {
                 runCatching {
                     val bg = FaceMaker.cropSquare(src, spec.crop)
                     val theme = editorTheme(spec, bg)
-                    FaceMaker.saveSlot(this@MainActivity, spec, src, FaceMaker.preview(this@MainActivity, bg, theme, spec.layout, spec.show))
+                    FaceMaker.saveSlot(this@MainActivity, spec, src, FaceMaker.preview(this@MainActivity, bg, theme, spec))
                     FaceMaker.build(this@MainActivity, spec, bg, theme)
                 }
             }
@@ -427,7 +479,10 @@ class MainActivity : AppCompatActivity() {
                     showPage(Page.FACES)
                     snack("Saved. Connect to your watch, then open My Face ${spec.slot} and tap Save again to send it.")
                 }
-            }.onFailure { snack("Couldn't make the face: ${it.message}") }
+            }.onFailure {
+                Diagnostics.note("make face failed: ${Diagnostics.stack(it)}")
+                snack("Couldn't make the face. Menu → Report a problem has details.")
+            }
         }
     }
 
@@ -436,6 +491,12 @@ class MainActivity : AppCompatActivity() {
         b.faceSlot2.setOnClickListener { onFaceSlot(2) }
         b.faceSlot3.setOnClickListener { onFaceSlot(3) }
         b.cropView.onCropChanged = { refreshEditor(recolor = true) }
+        b.fontGroup.setOnCheckedStateChangeListener { _, _ -> refreshEditor() }
+        for (t in listOf(b.sizeToggle, b.shadeToggle, b.ringsToggle)) t.addOnButtonCheckedListener { _, _, checked -> if (checked) refreshEditor() }
+        // Show each font option in its own typeface
+        b.fontModern.typeface = androidx.core.content.res.ResourcesCompat.getFont(this, R.font.poppins_semibold)
+        b.fontClassic.typeface = androidx.core.content.res.ResourcesCompat.getFont(this, R.font.dmserif)
+        b.fontBold.typeface = androidx.core.content.res.ResourcesCompat.getFont(this, R.font.bebas)
         b.editorChangePic.setOnClickListener { pickFacePicture(forEditor = true) }
         b.themeGroup.setOnCheckedStateChangeListener { _, _ -> refreshEditor() }
         b.layoutToggle.addOnButtonCheckedListener { _, _, checked -> if (checked) refreshEditor() }
@@ -484,6 +545,11 @@ class MainActivity : AppCompatActivity() {
                 "Touch and hold your watch face, swipe to the end, tap +, then choose My Face 1, 2 or 3",
                 false, null, null,
             ),
+            Step(
+                "Something not working?",
+                "Get a report to send to Claude (includes your watch's watch-face log)",
+                false, "Report",
+            ) { showReport(null) },
         )
         b.faceSteps.removeAllViews()
         steps.forEachIndexed { i, st ->
@@ -801,6 +867,35 @@ class MainActivity : AppCompatActivity() {
             )
             .setPositiveButton("Got it", null)
             .show()
+    }
+
+    /** Collects what went wrong (crash, recent errors, watch face log) for the user to copy and send. */
+    private fun showReport(crash: String?) {
+        lifecycleScope.launch {
+            val watch = vm.watchFaceLog()
+            val text = buildString {
+                appendLine(Diagnostics.header())
+                if (crash != null) { appendLine("--- crash ---"); appendLine(crash.take(4000)) }
+                appendLine("--- recent ---"); appendLine(Diagnostics.recent().takeLast(3000))
+                appendLine(watch.take(5000))
+            }
+            val view = android.widget.TextView(this@MainActivity).apply {
+                this.text = text; textSize = 11f; setTextIsSelectable(true)
+                typeface = android.graphics.Typeface.MONOSPACE
+                val p = (20 * resources.displayMetrics.density).toInt(); setPadding(p, p / 2, p, 0)
+            }
+            MaterialAlertDialogBuilder(this@MainActivity)
+                .setTitle(if (crash != null) "WristLoad closed unexpectedly" else "Problem report")
+                .setMessage("Tap Copy, then paste it to Claude so it can fix the problem.")
+                .setView(android.widget.ScrollView(this@MainActivity).apply { addView(view) })
+                .setPositiveButton("Copy") { _, _ ->
+                    val cm = getSystemService(android.content.ClipboardManager::class.java)
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("WristLoad report", text))
+                    snack("Copied. Paste it into your chat with Claude.")
+                }
+                .setNegativeButton("Close", null)
+                .show()
+        }
     }
 
     private fun showAbout() {

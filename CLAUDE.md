@@ -73,6 +73,10 @@ can't launch apps on Galaxy Watch — use Home-key double press or the tile. On 
 - 1.1.1: first build that reads the `updates` branch (Eli installed it by hand).
 - 1.2.0: split-APK bundles (.apkm/.xapk/.apks) — added so Eli can try the official Claude phone app on his Galaxy Watch 9.
 - 1.3.0: PC Stream — watch app (Home double-press / tile) that makes the phone open Artemis into the PC stream.
+- 1.8.0: face editor style options (clock font Modern/Classic/Tall, text size S/M/L, shade, ring thickness, accent dots
+  picked from the picture — all patched into the template by `FaceMaker.patchXml`, 54 combos validated in FaceMakerTest);
+  template heart/steps chips use fixed icons (complication icons were a suspect for "face doesn't load");
+  `Diagnostics` crash capture + menu/Faces "Report a problem" (app log + watch logcat for watch-face errors, Copy button).
 - 1.7.0: drag/pinch crop editor page (CropView), My Face 1-3 slot cards that reopen saved picture+settings,
   optional parts (date/watch/phone/heart/steps via <!--OPT:--> markers), keep-alive ping + auto-reconnect + install retry.
 - 1.6.0: face maker — pick a picture in WristLoad, auto colors, live preview, My Face 1-3.

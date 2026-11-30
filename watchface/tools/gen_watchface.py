@@ -77,11 +77,12 @@ def battery_label(x, y, w, align, icon, text_template, params):
           </PartText>'''
 
 
-def extra_chip():
+def extra_chip(icon):
+    # Fixed icon (not the provider's image): some providers send none, which can stop the face loading.
     return f'''
           <Group x="0" y="0" width="94" height="30" name="chip">
             <PartImage x="0" y="6" width="18" height="18" name="chipIcon" tintColor="{C(3)}">
-              <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]"/>
+              <Image resource="{icon}"/>
             </PartImage>
             <PartText x="22" y="0" width="72" height="30" name="chipText">
               <Text align="START">
@@ -92,7 +93,7 @@ def extra_chip():
 
 
 def extra_slot(slot_id, name, provider, x):
-    chip = extra_chip()
+    chip = extra_chip("ic_heart" if name == "heart" else "ic_steps")
     return opt(name, f'''
     <ComplicationSlot slotId="{slot_id}" displayName="@string/slot_extra{slot_id}" x="{x}" y="206" width="94" height="30"
         supportedTypes="SHORT_TEXT RANGED_VALUE" isCustomizable="TRUE">
