@@ -36,8 +36,10 @@ class FaceMakerTest {
     @Test
     fun cropKeepsTheChosenPart() {
         val photo = samplePhoto()
-        val top = FaceMaker.cropSquare(photo, Crop.TOP)
-        val bottom = FaceMaker.cropSquare(photo, Crop.BOTTOM)
+        val top = FaceMaker.cropSquare(photo, CropState(cy = 0f))
+        val bottom = FaceMaker.cropSquare(photo, CropState(cy = 1f))
+        val zoomed = FaceMaker.cropSquare(photo, CropState(cx = 0.7f, cy = 0.25f * 1400 / 1400, zoom = 4f))
+        assertEquals(Color.rgb(250, 230, 120), zoomed.getPixel(225, 225)) // zoomed in on the sun
         assertEquals(450, top.width); assertEquals(450, top.height)
         assertEquals(Color.rgb(20, 120, 140), top.getPixel(10, 10))      // sky at the top
         assertEquals(Color.rgb(230, 120, 30), bottom.getPixel(10, 440))  // field at the bottom
@@ -45,7 +47,7 @@ class FaceMakerTest {
 
     @Test
     fun themeComesFromThePhotosColors() {
-        val t = FaceMaker.themeFrom(FaceMaker.cropSquare(samplePhoto(), Crop.CENTER))
+        val t = FaceMaker.themeFrom(FaceMaker.cropSquare(samplePhoto(), CropState()))
         assertNotEquals(FaceTheme.CLEAN, t)
         val hsv = FloatArray(3); Color.colorToHSV(t.accent, hsv)
         assertTrue("accent is vivid", hsv[1] > 0.3f)
@@ -54,9 +56,16 @@ class FaceMakerTest {
     }
 
     @Test
+    fun specSurvivesSaving() {
+        val spec = FaceSpec(3, CropState(0.3f, 0.6f, 2.5f), "jade", "top", setOf(FaceParts.STEPS))
+        assertEquals(spec, FaceSpec.fromJson(spec.toJson()))
+    }
+
+    @Test
     fun buildsASignedPersonalFace() {
-        val bg = FaceMaker.cropSquare(samplePhoto(), Crop.CENTER)
-        val spec = FaceSpec(slot = 2, crop = Crop.CENTER, themeId = "photo", layout = "top")
+        val bg = FaceMaker.cropSquare(samplePhoto(), CropState())
+        val spec = FaceSpec(slot = 2, themeId = "photo", layout = "top",
+            show = setOf(FaceParts.DATE, FaceParts.WATCH, FaceParts.HEART))
         val theme = FaceMaker.themeFor(spec, bg)
         val apk = FaceMaker.build(app, spec, bg, theme)
         File("/tmp/shots").mkdirs(); apk.copyTo(File("/tmp/shots/my-face-test.apk"), overwrite = true)
@@ -67,6 +76,9 @@ class FaceMakerTest {
             assertTrue(xml.contains("""defaultValue="top""""))
             assertTrue(z.getEntry("res/drawable-nodpi-v4/user_bg.png").size > 1000)
             File("/tmp/shots/my-face-test.xml").writeText(xml)
+            // Phone battery + steps were switched off; heart rate is centered on its own
+            assertTrue(!xml.contains("OPT:phone") && !xml.contains("OPT:steps") && xml.contains("OPT:heart"))
+            assertTrue(Regex("""<ComplicationSlot slotId="1"[^>]*? x="178"""").containsMatchIn(xml))
         }
         val meta = ApkInfo.parse(app, apk, null)!!
         assertEquals(FaceMaker.packageOf(2), meta.pkg)

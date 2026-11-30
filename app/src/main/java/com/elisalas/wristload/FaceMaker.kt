@@ -53,15 +53,41 @@ data class FaceTheme(val time: Int, val accent: Int, val phone: Int, val label: 
     }
 }
 
+/** Where the picture sits in the circle: center (as a fraction of the picture) and zoom (1 = fills the circle). */
+data class CropState(val cx: Float = 0.5f, val cy: Float = 0.5f, val zoom: Float = 1f)
+
+/** Things that can be switched on and off on the face. */
+object FaceParts {
+    const val DATE = "date"; const val WATCH = "watch"; const val PHONE = "phone"
+    const val HEART = "heart"; const val STEPS = "steps"
+    val ALL = listOf(DATE, WATCH, PHONE, HEART, STEPS)
+    val DEFAULT = setOf(DATE, WATCH, PHONE)
+}
+
 /** What the user chose in the face maker. */
 data class FaceSpec(
-    val slot: Int,              // 1..3 → "My Face <slot>"
-    val crop: Crop = Crop.CENTER,
-    val themeId: String = "photo", // photo | jade | clean
-    val layout: String = "bottom", // bottom | top
-)
+    val slot: Int,                  // 1..3 → "My Face <slot>"
+    val crop: CropState = CropState(),
+    val themeId: String = "photo",  // photo | jade | clean
+    val layout: String = "bottom",  // bottom | top
+    val show: Set<String> = FaceParts.DEFAULT,
+) {
+    fun toJson(): String = org.json.JSONObject()
+        .put("slot", slot).put("cx", crop.cx.toDouble()).put("cy", crop.cy.toDouble()).put("zoom", crop.zoom.toDouble())
+        .put("theme", themeId).put("layout", layout).put("show", org.json.JSONArray(show.toList())).toString()
 
-enum class Crop { TOP, CENTER, BOTTOM }
+    companion object {
+        fun fromJson(j: String): FaceSpec = org.json.JSONObject(j).let { o ->
+            val arr = o.optJSONArray("show")
+            FaceSpec(
+                o.getInt("slot"),
+                CropState(o.optDouble("cx", .5).toFloat(), o.optDouble("cy", .5).toFloat(), o.optDouble("zoom", 1.0).toFloat()),
+                o.optString("theme", "photo"), o.optString("layout", "bottom"),
+                if (arr == null) FaceParts.DEFAULT else (0 until arr.length()).map { arr.getString(it) }.toSet(),
+            )
+        }
+    }
+}
 
 /**
  * Builds a personal watch face on the phone: puts the user's picture and matching colors into the
@@ -77,8 +103,26 @@ object FaceMaker {
     fun templateAsset(slot: Int) = "my-face-$slot.apk"
     const val SLOTS = 3
 
+    private fun facesDir(ctx: Context) = File(ctx.filesDir, "faces").apply { mkdirs() }
+
     /** Thumbnail of a made face (also marks the slot as used). */
-    fun thumbFile(ctx: Context, slot: Int) = File(File(ctx.filesDir, "faces").apply { mkdirs() }, "slot$slot.png")
+    fun thumbFile(ctx: Context, slot: Int) = File(facesDir(ctx), "slot$slot.png")
+    /** The picture a face was made from (so it can be edited later). */
+    fun sourceFile(ctx: Context, slot: Int) = File(facesDir(ctx), "slot${slot}_src.jpg")
+    fun specFile(ctx: Context, slot: Int) = File(facesDir(ctx), "slot$slot.json")
+
+    fun savedSpec(ctx: Context, slot: Int): FaceSpec? =
+        runCatching { FaceSpec.fromJson(specFile(ctx, slot).readText()) }.getOrNull()
+
+    fun savedSource(ctx: Context, slot: Int): Bitmap? =
+        sourceFile(ctx, slot).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
+
+    /** Remembers the picture + choices for a slot, and its thumbnail. */
+    fun saveSlot(ctx: Context, spec: FaceSpec, source: Bitmap, thumb: Bitmap) {
+        sourceFile(ctx, spec.slot).outputStream().use { source.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+        specFile(ctx, spec.slot).writeText(spec.toJson())
+        thumbFile(ctx, spec.slot).outputStream().use { thumb.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
     fun packageOf(slot: Int) = "com.elisalas.wristload.face.my$slot"
 
     // ---------- Picture ----------
@@ -100,15 +144,29 @@ object FaceMaker {
         } else raw
     }
 
-    fun cropSquare(src: Bitmap, crop: Crop): Bitmap {
-        val side = min(src.width, src.height)
-        val x = (src.width - side) / 2
-        val y = when (crop) {
-            Crop.TOP -> 0
-            Crop.CENTER -> (src.height - side) / 2
-            Crop.BOTTOM -> src.height - side
-        }
-        return Bitmap.createScaledBitmap(Bitmap.createBitmap(src, x, y, side, side), SIZE, SIZE, true)
+    /** The square of the picture shown in the circle for [crop], scaled to the watch's 450px. */
+    fun cropSquare(src: Bitmap, crop: CropState): Bitmap {
+        val r = cropRect(src.width, src.height, crop)
+        val out = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+        Canvas(out).drawBitmap(src, android.graphics.Rect(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt()),
+            RectF(0f, 0f, SIZE.toFloat(), SIZE.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+        return out
+    }
+
+    /** Square crop rectangle in picture pixels, kept inside the picture. */
+    fun cropRect(w: Int, h: Int, crop: CropState): RectF {
+        val side = min(w, h) / crop.zoom.coerceIn(1f, 6f)
+        val left = (crop.cx * w - side / 2).coerceIn(0f, w - side)
+        val top = (crop.cy * h - side / 2).coerceIn(0f, h - side)
+        return RectF(left, top, left + side, top + side)
+    }
+
+    /** Keeps the picture at a sensible size for storing and editing. */
+    fun limit(src: Bitmap, maxSide: Int = 1600): Bitmap {
+        val m = max(src.width, src.height)
+        if (m <= maxSide) return src
+        val f = maxSide.toFloat() / m
+        return Bitmap.createScaledBitmap(src, (src.width * f).toInt(), (src.height * f).toInt(), true)
     }
 
     // ---------- Colors ----------
@@ -144,52 +202,73 @@ object FaceMaker {
 
     // ---------- Preview (also used as the watch's face-picker thumbnail) ----------
 
-    fun preview(ctx: Context, bg: Bitmap, theme: FaceTheme, layout: String, now: Date = Date()): Bitmap {
+    fun preview(ctx: Context, bg: Bitmap, theme: FaceTheme, layout: String, show: Set<String> = FaceParts.DEFAULT, now: Date = Date()): Bitmap {
         val s = SIZE.toFloat()
         val out = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
-        // Round watch screen
-        c.save()
         c.clipPath(Path().apply { addCircle(s / 2, s / 2, s / 2, Path.Direction.CW) })
         c.drawBitmap(bg, null, RectF(0f, 0f, s, s), Paint(Paint.FILTER_BITMAP_FLAG))
-        // Shade behind the text
-        val (y0, h) = if (layout == "top") 0f to 265f else 185f to 265f
-        val shade = Paint().apply {
-            shader = if (layout == "top") LinearGradient(0f, y0 + h, 0f, y0, 0, 0xB3000000.toInt(), Shader.TileMode.CLAMP)
-            else LinearGradient(0f, y0, 0f, y0 + h, 0, 0xB3000000.toInt(), Shader.TileMode.CLAMP)
-        }
-        c.drawRect(0f, y0, s, y0 + h, shade)
-        // Rings (0° = 12 o'clock, clockwise, like the watch)
+        c.drawBitmap(chrome(ctx, theme, layout, show, now), 0f, 0f, null)
+        return out
+    }
+
+    /** Everything drawn over the picture (shade, rings, time, labels) on a transparent 450px square. */
+    fun chrome(ctx: Context, theme: FaceTheme, layout: String, show: Set<String> = FaceParts.DEFAULT, now: Date = Date()): Bitmap {
+        val s = SIZE.toFloat()
+        val out = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        c.clipPath(Path().apply { addCircle(s / 2, s / 2, s / 2, Path.Direction.CW) })
+        val (y0, h) = if (layout == "top") 0f to 250f else 200f to 250f
+        c.drawRect(0f, y0, s, y0 + h, Paint().apply {
+            shader = if (layout == "top") LinearGradient(0f, y0 + h, 0f, y0, 0, 0xA6000000.toInt(), Shader.TileMode.CLAMP)
+            else LinearGradient(0f, y0, 0f, y0 + h, 0, 0xA6000000.toInt(), Shader.TileMode.CLAMP)
+        })
         fun ring(start: Float, sweep: Float, color: Int) {
-            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE; strokeWidth = 7f; strokeCap = Paint.Cap.ROUND; this.color = color
-            }
-            c.drawArc(RectF(13f, 13f, s - 13f, s - 13f), start - 90f, sweep, false, p)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 5f; strokeCap = Paint.Cap.ROUND; this.color = color }
+            c.drawArc(RectF(12f, 12f, s - 12f, s - 12f), start - 90f, sweep, false, p)
         }
-        ring(200f, 140f, theme.track); ring(200f, 140f * 0.82f, theme.accent)
-        ring(20f, 140f, theme.track); ring(160f, -140f * 0.64f, theme.phone)
-        // Text
         val semi = ResourcesCompat.getFont(ctx, R.font.poppins_semibold)
         val med = ResourcesCompat.getFont(ctx, R.font.poppins_medium)
         val cal = Calendar.getInstance().apply { time = now }
         val is24 = android.text.format.DateFormat.is24HourFormat(ctx)
         val hour = cal.get(if (is24) Calendar.HOUR_OF_DAY else Calendar.HOUR).let { if (!is24 && it == 0) 12 else it }
-        val timeText = "%02d:%02d".format(hour, cal.get(Calendar.MINUTE))
-        val dateText = String.format(Locale.US, "%ta · %tb %d", cal, cal, cal.get(Calendar.DAY_OF_MONTH)).uppercase(Locale.US)
-        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = semi; textSize = 104f; color = theme.time; textAlign = Paint.Align.CENTER }
-        val dp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = med; textSize = 22f; color = theme.accent; textAlign = Paint.Align.CENTER }
-        val (timeY, dateY) = if (layout == "top") 78f to 44f else 258f to 374f
-        c.drawText(timeText, s / 2, timeY + 58f - (tp.descent() + tp.ascent()) / 2, tp)
-        c.drawText(dateText, s / 2, dateY + 18f - (dp.descent() + dp.ascent()) / 2, dp)
-        // Battery labels
-        val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = med; textSize = 19f; color = theme.label }
+        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = semi; textSize = 98f; color = theme.time; textAlign = Paint.Align.CENTER }
+        val dp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = med; textSize = 20f; color = theme.accent; textAlign = Paint.Align.CENTER }
+        val (timeY, dateY) = if (layout == "top") 78f to 48f else 262f to 372f
+        c.drawText("%02d:%02d".format(hour, cal.get(Calendar.MINUTE)), s / 2, timeY + 56f - (tp.descent() + tp.ascent()) / 2, tp)
+        if (FaceParts.DATE in show) {
+            val dateText = String.format(Locale.US, "%ta · %tb %d", cal, cal, cal.get(Calendar.DAY_OF_MONTH)).uppercase(Locale.US)
+            c.drawText(dateText, s / 2, dateY + 16f - (dp.descent() + dp.ascent()) / 2, dp)
+        }
+        val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = med; textSize = 16f; color = theme.label }
         val tint = Paint().apply { colorFilter = PorterDuffColorFilter(theme.label, PorterDuff.Mode.SRC_IN) }
-        BitmapFactory.decodeResource(ctx.resources, R.drawable.face_ic_watch)?.let { c.drawBitmap(it, null, RectF(30f, 188f, 52f, 210f), tint) }
-        BitmapFactory.decodeResource(ctx.resources, R.drawable.face_ic_phone)?.let { c.drawBitmap(it, null, RectF(398f, 188f, 420f, 210f), tint) }
-        lp.textAlign = Paint.Align.LEFT; c.drawText("82%", 30f, 232f, lp)
-        lp.textAlign = Paint.Align.RIGHT; c.drawText("64%", 420f, 232f, lp)
-        c.restore()
+        fun icon(res: Int, l: Float, t: Float, size: Float = 18f) =
+            BitmapFactory.decodeResource(ctx.resources, res)?.let { c.drawBitmap(it, null, RectF(l, t, l + size, t + size), tint) }
+        if (FaceParts.WATCH in show) {
+            ring(200f, 140f, theme.track); ring(200f, 140f * 0.82f, theme.accent)
+            icon(R.drawable.face_ic_watch, 32f, 192f); lp.textAlign = Paint.Align.LEFT; c.drawText("82%", 32f, 228f, lp)
+        }
+        if (FaceParts.PHONE in show) {
+            ring(20f, 140f, theme.track); ring(160f, -140f * 0.64f, theme.phone)
+            icon(R.drawable.face_ic_phone, 400f, 192f); lp.textAlign = Paint.Align.RIGHT; c.drawText("64%", 418f, 228f, lp)
+        }
+        // Heart rate / steps chips in the middle band
+        val extras = listOf(FaceParts.HEART to (R.drawable.face_ic_heart to "72"), FaceParts.STEPS to (R.drawable.face_ic_steps to "5,280"))
+            .filter { it.first in show }
+        val xs = extraPositions(extras.map { it.first })
+        lp.textAlign = Paint.Align.LEFT; lp.textSize = 17f
+        extras.forEachIndexed { i, (_, v) ->
+            val x = xs[i].toFloat()
+            icon(v.first, x, 212f); c.drawText(v.second, x + 22f, 228f, lp)
+        }
         return out
+    }
+
+    /** Left edges of the heart/steps chips: centered when only one is shown. */
+    fun extraPositions(on: List<String>): List<Int> = when (on.size) {
+        0 -> emptyList()
+        1 -> listOf(178)
+        else -> listOf(128, 228)
     }
 
     // ---------- Building the watch face ----------
@@ -203,7 +282,7 @@ object FaceMaker {
         val signed = File(dir, "my-face-${spec.slot}.apk")
         val replace = mapOf(
             BG_ENTRY to png(bg),
-            PREVIEW_ENTRY to png(preview(ctx, bg, theme, spec.layout)),
+            PREVIEW_ENTRY to png(preview(ctx, bg, theme, spec.layout, spec.show)),
             XML_ENTRY to null, // patched below
         )
         ZipFile(template).use { zin ->
@@ -237,6 +316,15 @@ object FaceMaker {
         var out = xml.replace(Regex("""(<ColorOption id="photo"[^>]*colors=")[^"]*(")""")) { it.groupValues[1] + theme.toWff() + it.groupValues[2] }
         out = out.replace(Regex("""(<ColorConfiguration id="theme"[^>]*defaultValue=")[^"]*(")""")) { it.groupValues[1] + spec.themeId + it.groupValues[2] }
         out = out.replace(Regex("""(<ListConfiguration id="layout" displayName[^>]*defaultValue=")[^"]*(")""")) { it.groupValues[1] + spec.layout + it.groupValues[2] }
+        // Remove the parts that are switched off
+        for (part in FaceParts.ALL) if (part !in spec.show) {
+            out = out.replace(Regex("\\n<!--OPT:$part-->.*?\\n<!--/OPT:$part-->", RegexOption.DOT_MATCHES_ALL), "")
+        }
+        // Center heart/steps when only one is on
+        val on = listOf(FaceParts.HEART to "1", FaceParts.STEPS to "2").filter { it.first in spec.show }
+        extraPositions(on.map { it.first }).forEachIndexed { i, x ->
+            out = out.replace(Regex("""(<ComplicationSlot slotId="${on[i].second}"[^>]*? x=")\d+(")""")) { it.groupValues[1] + x + it.groupValues[2] }
+        }
         return out
     }
 

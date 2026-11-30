@@ -1,14 +1,12 @@
 package com.elisalas.wristload
 
-import android.content.DialogInterface
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.os.Looper
 import android.view.View
-import androidx.appcompat.app.AlertDialog
-import com.google.android.material.chip.Chip
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,34 +33,49 @@ class FaceEditorTest {
         return b
     }
 
+    private fun shoot(act: MainActivity, name: String) {
+        val root = act.window.decorView
+        root.measure(View.MeasureSpec.makeMeasureSpec(1233, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2900, View.MeasureSpec.EXACTLY))
+        root.layout(0, 0, 1233, 2900)
+        val bmp = Bitmap.createBitmap(1233, 2900, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(bmp))
+        File("/tmp/shots").mkdirs()
+        File("/tmp/shots/$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     @Test
-    fun editorPreviewsAndMakesAFace() {
+    fun editMakeAndReopenAFace() {
         val c = Robolectric.buildActivity(MainActivity::class.java).setup()
         val act = c.get()
         ShadowDialog.getLatestDialog()?.dismiss()
         act.findViewById<View>(R.id.tileFaces).performClick(); settle()
-        val m = MainActivity::class.java.getDeclaredMethod("showFaceEditor", Bitmap::class.java, Int::class.javaPrimitiveType).apply { isAccessible = true }
-        m.invoke(act, photo(), 0); settle()
-        val dlg = ShadowDialog.getLatestDialog() as AlertDialog
-        // Change options like a user would
-        dlg.findViewById<Chip>(R.id.cropTop)!!.performClick()
-        dlg.findViewById<Chip>(R.id.layoutTop)!!.performClick(); settle()
-        // Screenshot of the editor
-        val root = dlg.window!!.decorView
-        root.measure(View.MeasureSpec.makeMeasureSpec(1100, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2300, View.MeasureSpec.AT_MOST))
-        root.layout(0, 0, root.measuredWidth, root.measuredHeight)
-        val bmp = Bitmap.createBitmap(root.measuredWidth, root.measuredHeight, Bitmap.Config.ARGB_8888)
-        root.draw(Canvas(bmp))
-        File("/tmp/shots").mkdirs()
-        File("/tmp/shots/face_editor.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        shoot(act, "faces_slots_empty")
 
-        dlg.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
-        repeat(80) { if (!FaceMaker.thumbFile(act, 1).exists() || !File(act.cacheDir, "faces/my-face-1.apk").exists()) settle() }
-        assertTrue("thumbnail saved", FaceMaker.thumbFile(act, 1).exists())
-        assertTrue("face built", File(act.cacheDir, "faces/my-face-1.apk").length() > 10_000)
-        settle()
-        // The face now appears in "Your faces"
-        assertTrue(act.findViewById<View>(R.id.faceListCard).visibility == View.VISIBLE)
+        // Open the editor for My Face 2 with a picture (what picking from the gallery does)
+        val open = MainActivity::class.java.getDeclaredMethod("openEditor", Int::class.javaPrimitiveType, Bitmap::class.java, FaceSpec::class.java)
+            .apply { isAccessible = true }
+        open.invoke(act, 2, photo(), FaceSpec(2)); settle()
+        val crop = act.findViewById<CropView>(R.id.cropView)
+        crop.crop = CropState(0.5f, 0.4f, 1.8f)    // as if the user pinched and dragged
+        act.findViewById<View>(R.id.partHeart).performClick()
+        act.findViewById<View>(R.id.layoutTop).performClick(); settle()
+        shoot(act, "face_editor")
+
+        act.findViewById<View>(R.id.editorSave).performClick()
+        repeat(100) { if (!File(act.cacheDir, "faces/my-face-2.apk").exists()) settle() }
+        assertTrue("face built", File(act.cacheDir, "faces/my-face-2.apk").length() > 10_000)
+        val saved = FaceMaker.savedSpec(act, 2)!!
+        assertEquals(1.8f, saved.crop.zoom, 0.01f)
+        assertEquals("top", saved.layout)
+        assertTrue(FaceParts.HEART in saved.show)
+
+        // Back on the faces page, My Face 2 shows its picture and reopens with the same settings
+        act.onBackPressedDispatcher.onBackPressed(); settle()
+        act.findViewById<View>(R.id.tileFaces).performClick(); settle()
+        shoot(act, "faces_slots")
+        act.findViewById<View>(R.id.faceSlot2).performClick(); settle()
+        assertEquals(View.VISIBLE, act.findViewById<View>(R.id.pageEditor).visibility)
+        assertEquals(1.8f, crop.crop.zoom, 0.01f)
         c.pause().stop().destroy()
     }
 }

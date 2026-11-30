@@ -159,13 +159,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun connect(manual: Endpoint? = null) = viewModelScope.launch { connectInternal(manual) }
 
-    private suspend fun connectInternal(manual: Endpoint?) {
+    private suspend fun connectInternal(manual: Endpoint?, quiet: Boolean = false) {
         if (_conn.value is Conn.Connected) return
+        val say: (String) -> Unit = { if (!quiet) this.say(it) }
         _conn.value = Conn.Busy("Finding your watch…")
         val candidates = buildList {
             if (manual != null) add(manual)
             else {
-                val found = withContext(Dispatchers.IO) { finder.findConnect() }
+                val found = withContext(Dispatchers.IO) { runCatching { finder.findConnect() }.getOrDefault(emptyList()) }
                 val host = savedHost
                 // Prefer the watch we paired with; the port changes every time debugging restarts.
                 addAll(found.sortedByDescending { it.host == host })
@@ -228,11 +229,68 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun lostConnection(e: Throwable) {
         if (!adb().isConnected) {
-            _conn.value = Conn.Disconnected
             _iconProgress.value = null
-            say("Lost connection to the watch. Tap Connect to reconnect.")
+            viewModelScope.launch { autoReconnect() }
         } else {
             say(e.message ?: "Something went wrong")
+        }
+    }
+
+    // ---------- Staying connected ----------
+
+    @Volatile private var foreground = false
+    @Volatile private var reconnecting = false
+    private var keepAliveJob: Job? = null
+
+    /** The app is on screen (true) or in the background (false). */
+    fun setForeground(visible: Boolean) {
+        foreground = visible
+        keepAliveJob?.cancel()
+        if (!visible) return
+        keepAliveJob = viewModelScope.launch {
+            // Check right away when coming back to the app, then every 15 s. The small amount of
+            // traffic also keeps the watch's Wi-Fi from going to sleep while WristLoad is open.
+            if (_conn.value is Conn.Disconnected && isPaired) connectInternal(null, quiet = true)
+            while (isActive && foreground) {
+                if (_conn.value is Conn.Connected && !_installing.value && !adbLock.isLocked && !ping()) autoReconnect()
+                kotlinx.coroutines.delay(KEEPALIVE_MS)
+            }
+        }
+    }
+
+    /** Quick "are you there?" with a time limit; a dead connection is dropped instead of hanging. */
+    private suspend fun ping(): Boolean = withContext(Dispatchers.IO) {
+        val done = java.util.concurrent.atomic.AtomicBoolean(false)
+        val watchdog = launch {
+            kotlinx.coroutines.delay(PING_TIMEOUT_MS)
+            if (!done.get()) runCatching { adb().disconnect() }
+        }
+        val ok = adbLock.withLock { runCatching { adb().exec("echo ok").contains("ok") }.getOrDefault(false) }
+        done.set(true); watchdog.cancel()
+        ok
+    }
+
+    /** Finds the watch again (its port can change) and reconnects. Returns true when connected. */
+    suspend fun autoReconnect(): Boolean {
+        if (reconnecting) {
+            while (reconnecting) kotlinx.coroutines.delay(200)
+            return _conn.value is Conn.Connected
+        }
+        reconnecting = true
+        try {
+            iconJob?.cancel()
+            withContext(Dispatchers.IO) { adbLock.withLock { runCatching { adb().disconnect() } } }
+            repeat(RECONNECT_TRIES) { attempt ->
+                _conn.value = Conn.Busy("Reconnecting to your watch…")
+                connectInternal(null, quiet = true)
+                if (_conn.value is Conn.Connected) return true
+                if (attempt < RECONNECT_TRIES - 1) kotlinx.coroutines.delay(3_000)
+            }
+            _conn.value = Conn.Disconnected
+            say("Lost the watch. Make sure it's awake and on Wi-Fi with Wireless debugging on, then tap Connect.")
+            return false
+        } finally {
+            reconnecting = false
         }
     }
 
@@ -350,7 +408,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _queue.update { q -> q.filter { it.status !is ItemStatus.Done } }
     }
 
-    fun installAll() = viewModelScope.launch {
+    fun installAll(isRetry: Boolean = false): Job = viewModelScope.launch {
+        var retryAfterReconnect = false
         if (_conn.value !is Conn.Connected) { say("Connect to your watch first"); return@launch }
         if (_installing.value) return@launch
         _installing.value = true
@@ -401,8 +460,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         if (stalled) "The watch stopped responding. Make sure it's awake and on Wi-Fi, then tap Install again."
                         else it.message ?: "Transfer failed"
                     ))
+                    if (!adb().isConnected) {
+                        // Connection dropped mid-install: reconnect and try the remaining apps once more.
+                        if (!isRetry && autoReconnect()) retryAfterReconnect = true
+                        return@launch
+                    }
                     lostConnection(it)
-                    if (_conn.value !is Conn.Connected) return@launch
                 }
             }
             say(if (todo.size == 1) (if (ok == 1) "Installed ${todo[0].meta?.label ?: todo[0].name}" else "Install failed") else "Installed $ok of ${todo.size}")
@@ -410,6 +473,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } finally {
             _installing.value = false
             startIconLoading()
+            if (retryAfterReconnect) installAll(isRetry = true)
         }
     }
 
@@ -632,5 +696,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         /** Installing(progress) value meaning "waiting for the watch to be free". */
         const val WAITING = -1f
         private const val STALL_MS = 45_000L
+        private const val KEEPALIVE_MS = 15_000L
+        private const val PING_TIMEOUT_MS = 8_000L
+        private const val RECONNECT_TRIES = 3
     }
 }

@@ -744,33 +744,117 @@
                 android:orientation="vertical"
                 android:visibility="gone">
 
-                <ImageView
-                    android:id="@+id/facePreview"
-                    android:layout_width="200dp"
-                    android:layout_height="200dp"
-                    android:layout_gravity="center_horizontal"
-                    android:layout_marginBottom="12dp"
-                    android:contentDescription="Watch face preview"
-                    android:src="@drawable/face_preview" />
-
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="16dp"
-                    android:gravity="center_horizontal"
-                    android:text="Pick any picture. WristLoad turns it into a watch face with the time, date, and both batteries, in colors that match."
+                    android:layout_marginStart="4dp"
+                    android:layout_marginBottom="14dp"
+                    android:text="Tap a face to make it or edit it. Each one gets its own picture and colors."
                     android:textAppearance="?attr/textAppearanceBodyMedium"
                     android:textColor="?android:attr/textColorSecondary" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/facePickBtn"
+                <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="60dp"
+                    android:layout_height="wrap_content"
                     android:layout_marginBottom="16dp"
-                    android:text="Pick a picture"
-                    android:textAppearance="?attr/textAppearanceTitleSmall"
-                    app:cornerRadius="20dp"
-                    app:icon="@drawable/ic_add" />
+                    android:orientation="horizontal">
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/faceSlot1"
+                        style="@style/FaceSlot" android:layout_marginEnd="10dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_horizontal"
+                            android:orientation="vertical"
+                            android:paddingVertical="14dp">
+
+                            <ImageView
+                                android:id="@+id/faceSlotThumb1"
+                                android:layout_width="76dp"
+                                android:layout_height="76dp"
+                                android:importantForAccessibility="no" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:text="My Face 1"
+                                android:textAppearance="?attr/textAppearanceTitleSmall" />
+
+                            <TextView
+                                android:id="@+id/faceSlotSub1"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:textAppearance="?attr/textAppearanceBodySmall"
+                                android:textColor="?android:attr/textColorSecondary" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/faceSlot2"
+                        style="@style/FaceSlot" android:layout_marginEnd="10dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_horizontal"
+                            android:orientation="vertical"
+                            android:paddingVertical="14dp">
+
+                            <ImageView
+                                android:id="@+id/faceSlotThumb2"
+                                android:layout_width="76dp"
+                                android:layout_height="76dp"
+                                android:importantForAccessibility="no" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:text="My Face 2"
+                                android:textAppearance="?attr/textAppearanceTitleSmall" />
+
+                            <TextView
+                                android:id="@+id/faceSlotSub2"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:textAppearance="?attr/textAppearanceBodySmall"
+                                android:textColor="?android:attr/textColorSecondary" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/faceSlot3"
+                        style="@style/FaceSlot">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_horizontal"
+                            android:orientation="vertical"
+                            android:paddingVertical="14dp">
+
+                            <ImageView
+                                android:id="@+id/faceSlotThumb3"
+                                android:layout_width="76dp"
+                                android:layout_height="76dp"
+                                android:importantForAccessibility="no" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:text="My Face 3"
+                                android:textAppearance="?attr/textAppearanceTitleSmall" />
+
+                            <TextView
+                                android:id="@+id/faceSlotSub3"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:textAppearance="?attr/textAppearanceBodySmall"
+                                android:textColor="?android:attr/textColorSecondary" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+                </LinearLayout>
 
                 <com.google.android.material.card.MaterialCardView
                     style="@style/Card"
@@ -784,9 +868,48 @@
                         android:orientation="vertical"
                         android:paddingVertical="8dp" />
                 </com.google.android.material.card.MaterialCardView>
+            </LinearLayout>
+
+            <!-- ============ FACE EDITOR ============ -->
+            <LinearLayout
+                android:id="@+id/pageEditor"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <com.elisalas.wristload.CropView
+                    android:id="@+id/cropView"
+                    android:layout_width="300dp"
+                    android:layout_height="300dp"
+                    android:layout_gravity="center_horizontal"
+                    android:contentDescription="Watch face preview. Drag to move the picture, pinch to zoom." />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:layout_marginBottom="10dp"
+                    android:gravity="center"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Drag to move · pinch to zoom"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:textColor="?android:attr/textColorSecondary" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/editorChangePic"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="Change picture" />
+                </LinearLayout>
 
                 <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/faceListCard"
                     style="@style/Card"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content">
@@ -795,24 +918,62 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
-                        android:paddingVertical="10dp">
+                        android:paddingHorizontal="18dp"
+                        android:paddingBottom="16dp">
 
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginHorizontal="18dp"
-                            android:layout_marginTop="6dp"
-                            android:text="Your faces"
-                            android:textAppearance="?attr/textAppearanceTitleMedium"
-                            android:textStyle="bold" />
-
-                        <LinearLayout
-                            android:id="@+id/faceList"
+                        <TextView style="@style/ChipLabel" android:text="Colors" />
+                        <com.google.android.material.chip.ChipGroup
+                            android:id="@+id/themeGroup"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:orientation="vertical" />
+                            app:selectionRequired="true"
+                            app:singleSelection="true">
+                            <com.google.android.material.chip.Chip android:id="@+id/themePhoto" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" android:text="From your picture" app:chipIcon="@drawable/circle" app:chipIconVisible="true" />
+                            <com.google.android.material.chip.Chip android:id="@+id/themeJade" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Jade &amp; Gold" app:chipIcon="@drawable/circle" app:chipIconTint="#F4C542" app:chipIconVisible="true" />
+                            <com.google.android.material.chip.Chip android:id="@+id/themeClean" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Clean white" app:chipIcon="@drawable/circle" app:chipIconTint="#E0E0E0" app:chipIconVisible="true" />
+                        </com.google.android.material.chip.ChipGroup>
+
+                        <TextView style="@style/ChipLabel" android:text="Time" />
+                        <com.google.android.material.button.MaterialButtonToggleGroup
+                            android:id="@+id/layoutToggle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            app:selectionRequired="true"
+                            app:singleSelection="true">
+                            <com.google.android.material.button.MaterialButton android:id="@+id/layoutBottom" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="At the bottom" />
+                            <com.google.android.material.button.MaterialButton android:id="@+id/layoutTop" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="At the top" />
+                        </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                        <TextView style="@style/ChipLabel" android:text="Show on the face" />
+                        <com.google.android.material.chip.ChipGroup
+                            android:id="@+id/partsGroup"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+                            <com.google.android.material.chip.Chip android:id="@+id/partDate" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Date" />
+                            <com.google.android.material.chip.Chip android:id="@+id/partWatch" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Watch battery" />
+                            <com.google.android.material.chip.Chip android:id="@+id/partPhone" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Phone battery" />
+                            <com.google.android.material.chip.Chip android:id="@+id/partHeart" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Heart rate" />
+                            <com.google.android.material.chip.Chip android:id="@+id/partSteps" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Steps" />
+                        </com.google.android.material.chip.ChipGroup>
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="Tip: on the watch, touch and hold the face → Customize to swap heart rate or steps for something else, like weather."
+                            android:textAppearance="?attr/textAppearanceBodySmall"
+                            android:textColor="?android:attr/textColorSecondary" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/editorSave"
+                    android:layout_width="match_parent"
+                    android:layout_height="60dp"
+                    android:layout_marginTop="4dp"
+                    android:text="Save and put on my watch"
+                    android:textAppearance="?attr/textAppearanceTitleSmall"
+                    app:cornerRadius="20dp" />
             </LinearLayout>
         </FrameLayout>
     </androidx.core.widget.NestedScrollView>

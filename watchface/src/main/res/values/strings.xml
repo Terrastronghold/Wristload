@@ -9,4 +9,6 @@
     <string name="layout_top">Top</string>
     <string name="cfg_photo">Photo</string>
     <string name="slot_phone">Phone battery</string>
+    <string name="slot_extra1">Left info</string>
+    <string name="slot_extra2">Right info</string>
 </resources>

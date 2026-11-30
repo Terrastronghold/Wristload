@@ -13,8 +13,9 @@ import kotlin.concurrent.thread
  * A tiny pretend watch that speaks the ADB wire protocol (no TLS) and answers instantly —
  * the timing that used to make WristLoad hang at 0%.
  */
-class FakeWatch {
-    private val server = ServerSocket(0)
+class FakeWatch(port: Int = 0) {
+    private val server = ServerSocket().apply { reuseAddress = true; bind(java.net.InetSocketAddress("127.0.0.1", port)) }
+    @Volatile private var client: Socket? = null
     val port get() = server.localPort
 
     /** Bytes each install stream received, by destination. */
@@ -36,6 +37,7 @@ class FakeWatch {
 
     fun start() = thread(isDaemon = true) {
         val s: Socket = server.accept()
+        client = s
         out = s.getOutputStream()
         val inp = DataInputStream(s.getInputStream())
         try {
@@ -123,7 +125,10 @@ class FakeWatch {
         out.write(bb.array()); out.flush()
     }
 
-    fun close() = runCatching { server.close() }
+    fun close() = runCatching { client?.close(); server.close() }
+
+    /** Simulates the watch's Wi-Fi dropping: the connection dies without a goodbye. */
+    fun dropConnection() = runCatching { client?.close() }
 
     companion object {
         const val CNXN = 0x4e584e43; const val OPEN = 0x4e45504f; const val OKAY = 0x59414b4f

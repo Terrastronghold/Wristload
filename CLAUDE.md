@@ -40,6 +40,11 @@ Android phone app (Kotlin, Views) that installs/manages apps on Eli's Galaxy Wat
   - Copyright: Claude must not embed Eli's pictures of known characters — the face maker on his phone does
     that from his own gallery; Claude only ships templates and color themes.
 
+## Connection reliability
+While the app is visible, `MainViewModel.setForeground(true)` pings the watch every 15 s (`echo ok`, 8 s timeout
+that drops a dead link) and `autoReconnect()` rediscovers the watch via mDNS (port changes) up to 3 times.
+A connection lost mid-install reconnects and retries the remaining items once. `ReconnectTest` covers it.
+
 ## Phone battery on the watch face
 Watch `PhoneBatteryComplicationService` reads the last value; if >5 min old it messages the phone
 `/wristload/battery-request`; phone `WatchCommandService` → `BatteryReporter.sendTo()` replies `/wristload/battery`
@@ -68,6 +73,8 @@ can't launch apps on Galaxy Watch — use Home-key double press or the tile. On 
 - 1.1.1: first build that reads the `updates` branch (Eli installed it by hand).
 - 1.2.0: split-APK bundles (.apkm/.xapk/.apks) — added so Eli can try the official Claude phone app on his Galaxy Watch 9.
 - 1.3.0: PC Stream — watch app (Home double-press / tile) that makes the phone open Artemis into the PC stream.
+- 1.7.0: drag/pinch crop editor page (CropView), My Face 1-3 slot cards that reopen saved picture+settings,
+  optional parts (date/watch/phone/heart/steps via <!--OPT:--> markers), keep-alive ping + auto-reconnect + install retry.
 - 1.6.0: face maker — pick a picture in WristLoad, auto colors, live preview, My Face 1-3.
 - 1.5.0: Watch faces tile — Photo Face (photo slot + "Jade & Gold" theme for Eli's green/gold art + Clean white),
   phone battery complication; watch helper v2.

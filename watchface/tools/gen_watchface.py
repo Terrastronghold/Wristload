@@ -1,29 +1,34 @@
 #!/usr/bin/env python3
-"""Generates res/raw/watchface.xml for Photo Face.
+"""Generates res/raw/watchface.xml for the "photo" (Photo Face) and "my" (My Face template) variants.
 
-Themes: each ColorOption is a palette matched to one of Eli's photos.
 Color slots: 0 time, 1 accent (date + watch ring), 2 phone ring, 3 labels/icons, 4 ring track.
-To add a theme for a new photo, add an entry to THEMES (and a string in res/values/strings.xml).
+Optional parts are wrapped in <!--OPT:name--> ... <!--/OPT:name--> markers; WristLoad's face maker
+removes the ones the user switched off: date, watch, phone, heart, steps.
 """
 import os
 
 THEMES = [
-    # id, display-name string, colors (ARGB)
-    ("jade", "@string/theme_jade", ["#FFFFF6E3", "#FFF4C542", "#FFE5484D", "#FFEAF6F0", "#5534A07E"]),
-    ("clean", "@string/theme_clean", ["#FFFFFFFF", "#FFFFFFFF", "#FF8AB4F8", "#FFFFFFFF", "#40FFFFFF"]),
+    ("jade", "@string/theme_jade", ["#FFFFF6E3", "#FFF4C542", "#FFE5484D", "#FFEAF6F0", "#4434A07E"]),
+    ("clean", "@string/theme_clean", ["#FFFFFFFF", "#FFFFFFFF", "#FF8AB4F8", "#E6FFFFFF", "#33FFFFFF"]),
 ]
+PHOTO_THEME_PLACEHOLDER = ["#FFFEFEFE", "#FFFDFDFD", "#FFFCFCFC", "#FFFBFBFB", "#55FAFAFA"]
 
 C = lambda i: f"[CONFIGURATION.theme.{i}]"
 TIME_FONT, TEXT_FONT = "poppins_semibold", "poppins_medium"
+RING_W = 5
+
+
+def opt(name, body):
+    return f"\n<!--OPT:{name}-->{body}\n<!--/OPT:{name}-->"
 
 
 def scrim(y, h, top_dark):
-    sy, ey = (y + h, y) if top_dark else (y, y + h)
+    sy, ey = (h, 0) if top_dark else (0, h)
     return f'''
           <PartDraw x="0" y="{y}" width="450" height="{h}" name="scrim">
             <Rectangle x="0" y="0" width="450" height="{h}">
               <Fill color="#FFFFFFFF">
-                <LinearGradient startX="225" startY="{sy - y}" endX="225" endY="{ey - y}" colors="#00000000 #B3000000" positions="0 1"/>
+                <LinearGradient startX="225" startY="{sy}" endX="225" endY="{ey}" colors="#00000000 #A6000000" positions="0 1"/>
               </Fill>
             </Rectangle>
             <Variant mode="AMBIENT" target="alpha" value="0"/>
@@ -32,65 +37,107 @@ def scrim(y, h, top_dark):
 
 def clock(y):
     return f'''
-          <DigitalClock x="0" y="{y}" width="450" height="116">
-            <TimeText x="0" y="0" width="450" height="116" format="hh:mm" hourFormat="SYNC_TO_DEVICE" align="CENTER">
-              <Font family="{TIME_FONT}" size="104" color="{C(0)}"/>
+          <DigitalClock x="0" y="{y}" width="450" height="112">
+            <TimeText x="0" y="0" width="450" height="112" format="hh:mm" hourFormat="SYNC_TO_DEVICE" align="CENTER">
+              <Font family="{TIME_FONT}" size="98" color="{C(0)}"/>
             </TimeText>
           </DigitalClock>'''
 
 
 def date(y):
-    return f'''
-          <PartText x="75" y="{y}" width="300" height="36" name="date">
+    return opt("date", f'''
+          <PartText x="75" y="{y}" width="300" height="32" name="date">
             <Text align="CENTER">
-              <Font family="{TEXT_FONT}" size="22" color="{C(1)}">
+              <Font family="{TEXT_FONT}" size="20" color="{C(1)}">
                 <Upper><Template>%s · %s %d<Parameter expression="[DAY_OF_WEEK_S]"/><Parameter expression="[MONTH_S]"/><Parameter expression="[DAY]"/></Template></Upper>
               </Font>
             </Text>
-          </PartText>'''
+          </PartText>''')
 
 
-def arc(cx, start, end, color, direction, fill_expr=None, name="ring"):
+def arc(cx, start, end, color, direction, fill_expr=None):
     t = f'\n              <Transform target="endAngle" value="{fill_expr}"/>' if fill_expr else ""
     return f'''
-            <Arc centerX="{cx}" centerY="225" width="424" height="424" startAngle="{start}" endAngle="{end}" direction="{direction}">{t}
-              <Stroke color="{color}" thickness="7" cap="ROUND"/>
+            <Arc centerX="{cx}" centerY="225" width="426" height="426" startAngle="{start}" endAngle="{end}" direction="{direction}">{t}
+              <Stroke color="{color}" thickness="{RING_W}" cap="ROUND"/>
             </Arc>'''
 
 
 def battery_label(x, y, w, align, icon, text_template, params):
     p = "".join(f'<Parameter expression="{e}"/>' for e in params)
-    icon_x = x if align == "START" else x + w - 22
+    icon_x = x if align == "START" else x + w - 18
     return f'''
-          <PartImage x="{icon_x}" y="{y}" width="22" height="22" name="{icon}" tintColor="{C(3)}">
+          <PartImage x="{icon_x}" y="{y}" width="18" height="18" name="{icon}" tintColor="{C(3)}">
             <Image resource="{icon}"/>
           </PartImage>
-          <PartText x="{x}" y="{y + 22}" width="{w}" height="30" name="{icon}_pct">
+          <PartText x="{x}" y="{y + 20}" width="{w}" height="26" name="{icon}_pct">
             <Text align="{align}">
-              <Font family="{TEXT_FONT}" size="19" color="{C(3)}"><Template>{text_template}{p}</Template></Font>
+              <Font family="{TEXT_FONT}" size="16" color="{C(3)}"><Template>{text_template}{p}</Template></Font>
             </Text>
           </PartText>'''
 
 
-# Placeholder colors for the "From your photo" theme; WristLoad replaces them on the phone.
-PHOTO_THEME_PLACEHOLDER = ["#FFFEFEFE", "#FFFDFDFD", "#FFFCFCFC", "#FFFBFBFB", "#55FAFAFA"]
+def extra_chip():
+    return f'''
+          <Group x="0" y="0" width="94" height="30" name="chip">
+            <PartImage x="0" y="6" width="18" height="18" name="chipIcon" tintColor="{C(3)}">
+              <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]"/>
+            </PartImage>
+            <PartText x="22" y="0" width="72" height="30" name="chipText">
+              <Text align="START">
+                <Font family="{TEXT_FONT}" size="17" color="{C(3)}"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
+              </Text>
+            </PartText>
+          </Group>'''
+
+
+def extra_slot(slot_id, name, provider, x):
+    chip = extra_chip()
+    return opt(name, f'''
+    <ComplicationSlot slotId="{slot_id}" displayName="@string/slot_extra{slot_id}" x="{x}" y="206" width="94" height="30"
+        supportedTypes="SHORT_TEXT RANGED_VALUE" isCustomizable="TRUE">
+      <DefaultProviderPolicy defaultSystemProvider="{provider}" defaultSystemProviderType="SHORT_TEXT"/>
+      <BoundingBox x="0" y="0" width="94" height="30"/>
+      <Complication type="SHORT_TEXT">{chip}
+      </Complication>
+      <Complication type="RANGED_VALUE">{chip}
+      </Complication>
+    </ComplicationSlot>''')
 
 
 def build(variant):
-    """variant: "photo" (Photo Face, user photo slot) or "my" (template WristLoad fills with a picture)."""
     themes_list = list(THEMES)
     if variant == "my":
         themes_list = [("photo", "@string/theme_photo", PHOTO_THEME_PLACEHOLDER)] + themes_list
-    themes = "\n".join(
-        f'      <ColorOption id="{i}" displayName="{n}" colors="{" ".join(c)}"/>' for i, n, c in themes_list
-    )
+    themes = "\n".join(f'      <ColorOption id="{i}" displayName="{n}" colors="{" ".join(c)}"/>' for i, n, c in themes_list)
     photos_cfg = '\n    <PhotosConfiguration id="photo" configType="SINGLE"/>' if variant == "photo" else ""
-    background = (
-        '<Photos source="[CONFIGURATION.photo]" defaultImageResource="default_bg"/>' if variant == "photo"
-        else '<Image resource="user_bg"/>'
-    )
-    comment = ("The user's photo (chosen in the Galaxy Wearable app)" if variant == "photo"
-               else "The picture chosen in WristLoad (written into user_bg.png on the phone)")
+    background = ('<Photos source="[CONFIGURATION.photo]" defaultImageResource="default_bg"/>' if variant == "photo"
+                  else '<Image resource="user_bg"/>')
+    watch = opt("watch", f'''
+    <PartDraw x="0" y="0" width="450" height="450" name="watchRing">{arc(225, 200, 340, C(4), "CLOCKWISE")}{arc(225, 200, 340, C(1), "CLOCKWISE", "200 + 140 * clamp([BATTERY_PERCENT], 0, 100) / 100")}
+      <Variant mode="AMBIENT" target="alpha" value="140"/>
+    </PartDraw>
+    <Group x="0" y="0" width="450" height="450" name="watchLabel">{battery_label(32, 192, 80, "START", "ic_watch", "%d%%", ["[BATTERY_PERCENT]"])}
+    </Group>''')
+    phone = opt("phone", f'''
+    <ComplicationSlot slotId="0" displayName="@string/slot_phone" x="225" y="0" width="225" height="450"
+        supportedTypes="RANGED_VALUE SHORT_TEXT" isCustomizable="TRUE">
+      <DefaultProviderPolicy defaultSystemProvider="EMPTY" defaultSystemProviderType="EMPTY"
+          primaryProvider="com.elisalas.wristload/com.elisalas.wristload.wear.PhoneBatteryComplicationService"
+          primaryProviderType="RANGED_VALUE"/>
+      <BoundingBox x="113" y="180" width="100" height="70"/>
+      <Complication type="RANGED_VALUE">
+        <PartDraw x="0" y="0" width="225" height="450" name="phoneRing">{arc(0, 160, 20, C(4), "COUNTER_CLOCKWISE")}{arc(0, 160, 20, C(2), "COUNTER_CLOCKWISE", "160 - 140 * clamp([COMPLICATION.RANGED_VALUE_VALUE] / max([COMPLICATION.RANGED_VALUE_MAX], 1), 0, 1)")}
+          <Variant mode="AMBIENT" target="alpha" value="140"/>
+        </PartDraw>
+        <Group x="0" y="0" width="225" height="450" name="phoneLabel">{battery_label(113, 192, 80, "END", "ic_phone", "%s", ["[COMPLICATION.TEXT]"])}
+        </Group>
+      </Complication>
+      <Complication type="SHORT_TEXT">
+        <Group x="0" y="0" width="225" height="450" name="phoneText">{battery_label(113, 192, 80, "END", "ic_phone", "%s", ["[COMPLICATION.TEXT]"])}
+        </Group>
+      </Complication>
+    </ComplicationSlot>''')
     return f'''<?xml version="1.0" encoding="utf-8"?>
 <!-- Generated by watchface/tools/gen_watchface.py — edit that, not this. -->
 <WatchFace width="450" height="450" clipShape="CIRCLE">
@@ -107,53 +154,29 @@ def build(variant):
   </UserConfigurations>
 
   <Scene backgroundColor="#FF000000">
-    <!-- {comment}. Hidden in always-on mode. -->
     <PartImage x="0" y="0" width="450" height="450" name="photo">
       {background}
       <Variant mode="AMBIENT" target="alpha" value="0"/>
     </PartImage>
 
-    <!-- Time + date, with a soft shade behind them so they read over any photo -->
     <ListConfiguration id="layout">
       <ListOption id="bottom">
-        <Group x="0" y="0" width="450" height="450" name="bottomLayout">{scrim(185, 265, top_dark=False)}{clock(258)}{date(374)}
+        <Group x="0" y="0" width="450" height="450" name="bottomLayout">{scrim(200, 250, top_dark=False)}{clock(262)}{date(372)}
         </Group>
       </ListOption>
       <ListOption id="top">
-        <Group x="0" y="0" width="450" height="450" name="topLayout">{scrim(0, 265, top_dark=True)}{date(44)}{clock(78)}
+        <Group x="0" y="0" width="450" height="450" name="topLayout">{scrim(0, 250, top_dark=True)}{date(48)}{clock(78)}
         </Group>
       </ListOption>
     </ListConfiguration>
-
-    <!-- Watch battery: left ring, fills upward -->
-    <PartDraw x="0" y="0" width="450" height="450" name="watchRing">{arc(225, 200, 340, C(4), "CLOCKWISE")}{arc(225, 200, 340, C(1), "CLOCKWISE", "200 + 140 * clamp([BATTERY_PERCENT], 0, 100) / 100")}
-      <Variant mode="AMBIENT" target="alpha" value="150"/>
-    </PartDraw>
-    <Group x="0" y="0" width="450" height="450" name="watchLabel">{battery_label(30, 188, 90, "START", "ic_watch", "%d%%", ["[BATTERY_PERCENT]"])}
-    </Group>
-
-    <!-- Phone battery: right ring, fed by WristLoad's watch helper ("Phone battery" complication) -->
-    <ComplicationSlot slotId="0" displayName="@string/slot_phone" x="225" y="0" width="225" height="450"
-        supportedTypes="RANGED_VALUE SHORT_TEXT" isCustomizable="TRUE">
-      <DefaultProviderPolicy defaultSystemProvider="EMPTY" defaultSystemProviderType="EMPTY"
-          primaryProvider="com.elisalas.wristload/com.elisalas.wristload.wear.PhoneBatteryComplicationService"
-          primaryProviderType="RANGED_VALUE"/>
-      <BoundingBox x="105" y="170" width="110" height="110"/>
-      <Complication type="RANGED_VALUE">
-        <PartDraw x="0" y="0" width="225" height="450" name="phoneRing">{arc(0, 160, 20, C(4), "COUNTER_CLOCKWISE")}{arc(0, 160, 20, C(2), "COUNTER_CLOCKWISE", "160 - 140 * clamp([COMPLICATION.RANGED_VALUE_VALUE] / max([COMPLICATION.RANGED_VALUE_MAX], 1), 0, 1)")}
-          <Variant mode="AMBIENT" target="alpha" value="150"/>
-        </PartDraw>
-        <Group x="0" y="0" width="225" height="450" name="phoneLabel">{battery_label(105, 188, 90, "END", "ic_phone", "%s", ["[COMPLICATION.TEXT]"])}
-        </Group>
-      </Complication>
-      <Complication type="SHORT_TEXT">
-        <Group x="0" y="0" width="225" height="450" name="phoneText">{battery_label(105, 188, 90, "END", "ic_phone", "%s", ["[COMPLICATION.TEXT]"])}
-        </Group>
-      </Complication>
-    </ComplicationSlot>
+{watch}
+{phone}
+{extra_slot(1, "heart", "HEART_RATE", 128)}
+{extra_slot(2, "steps", "STEP_COUNT", 228)}
   </Scene>
 </WatchFace>
 '''
+
 
 if __name__ == "__main__":
     for variant in ("photo", "my"):
