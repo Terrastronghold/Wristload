@@ -259,6 +259,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 launch { vm.needsUpdateSource.collect { showUpdateSource() } }
                 launch { vm.messages.collect { Snackbar.make(b.root, it, Snackbar.LENGTH_LONG).show() } }
+                launch { vm.abiProblems.collect { showAbiProblem(it) } }
             }
         }
 
@@ -867,6 +868,30 @@ class MainActivity : AppCompatActivity() {
                     "Tip: turn Wireless debugging off when you're done — it uses battery."
             )
             .setPositiveButton("Got it", null)
+            .show()
+    }
+
+    /** Explains a processor mismatch and points to the version that will run. */
+    private fun showAbiProblem(p: MainViewModel.AbiProblem) {
+        val need = p.watchAbis.firstOrNull() ?: "armeabi-v7a"
+        val has = p.appAbis.joinToString(" / ") { PhoneApps.abiName(it) }
+        val app = p.label.replace(Regex("(?i)\\s*revanced\\s*"), " ").trim().ifEmpty { p.label }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("${p.label} won't run on your watch")
+            .setMessage(
+                "Your watch's processor runs ${PhoneApps.abiName(need)} apps. The ${p.label} on your phone is the $has version, " +
+                "so the watch can't run it — this can't be bypassed.\n\n" +
+                "Get the version that fits:\n" +
+                "1. Tap Find it below and open $app.\n" +
+                "2. Pick a version, then the variant marked \"$need\" (choose nodpi if offered) and download it.\n" +
+                "3. Back in WristLoad, turn on \"Show phone-only apps too\" under In your Downloads, then tap Install on it.\n\n" +
+                "Using ReVanced? Patch that downloaded file in ReVanced Manager, export it, then install the exported file."
+            )
+            .setPositiveButton("Find it") { _, _ ->
+                val q = android.net.Uri.encode(app)
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.apkmirror.com/?post_type=app_release&searchtype=apk&s=$q"))) }
+            }
+            .setNegativeButton("OK", null)
             .show()
     }
 

@@ -35,6 +35,30 @@ object PhoneApps {
         }.sortedBy { it.label.lowercase() }
     }
 
+    /** CPU types the app's native code is built for (e.g. "arm64-v8a"); empty means it runs anywhere. */
+    fun abisOf(files: List<File>): Set<String> {
+        val found = mutableSetOf<String>()
+        for (f in files) {
+            Bundles.abiOf(f)?.let { found += it.replace('_', '-') }
+            runCatching {
+                java.util.zip.ZipFile(f).use { z ->
+                    for (e in z.entries()) {
+                        val n = e.name
+                        if (n.startsWith("lib/") && n.endsWith(".so")) found += n.substringAfter("lib/").substringBefore('/')
+                    }
+                }
+            }
+        }
+        return found
+    }
+
+    /** Plain-words name for a CPU type. */
+    fun abiName(abi: String): String = when (abi) {
+        "arm64-v8a" -> "64-bit (arm64-v8a)"
+        "armeabi-v7a", "armeabi" -> "32-bit (armeabi-v7a)"
+        else -> abi
+    }
+
     fun icon(ctx: Context, pkg: String): Drawable? =
         runCatching { ctx.packageManager.getApplicationIcon(pkg) }.getOrNull()
 

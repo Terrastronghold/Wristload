@@ -130,6 +130,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val isPaired: Boolean get() = prefs.getBoolean("paired", false)
 
     private fun adb() = WatchAdb.get(ctx)
+    /** An app whose native code can't run on the watch's processor. */
+    data class AbiProblem(val label: String, val appAbis: Set<String>, val watchAbis: List<String>)
+    private val _abiProblems = MutableSharedFlow<AbiProblem>(extraBufferCapacity = 2)
+    val abiProblems = _abiProblems.asSharedFlow()
+
+    private fun watchAbiList(): List<String> =
+        watchAbis?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+
     private fun say(msg: String) { Diagnostics.note("msg: $msg"); _messages.tryEmit(msg) }
 
     /** Watch-side log lines about watch faces and WristLoad (for "Report a problem"). */
@@ -137,7 +145,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (_conn.value !is Conn.Connected) return@withContext "(watch not connected)"
         adbLock.withLock {
             runCatching {
-                val model = adb().exec("getprop ro.product.model").trim()
+                val model = adb().exec("getprop ro.product.model").trim() + " · " + adb().exec("getprop ro.product.cpu.abilist").trim()
                 val wear = adb().exec("getprop ro.build.version.release").trim()
                 val faces = adb().exec("pm list packages com.elisalas").trim()
                 val log = adb().exec("logcat -d -t 4000 *:W").lineSequence()
@@ -346,6 +354,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Copies an app installed on this phone (base + split APKs) to the watch. */
     fun sendInstalledApp(app: InstalledApp) = viewModelScope.launch {
         if (_conn.value !is Conn.Connected) { say("Connect to your watch first"); return@launch }
+        val watch = watchAbiList()
+        val appAbis = withContext(Dispatchers.IO) { PhoneApps.abisOf(app.files) }
+        Diagnostics.note("send ${app.pkg}: app abis=$appAbis watch abis=$watch")
+        if (appAbis.isNotEmpty() && watch.isNotEmpty() && appAbis.none { it in watch }) {
+            _abiProblems.tryEmit(AbiProblem(app.label, appAbis, watch)); return@launch
+        }
         say("Getting ${app.label} ready…")
         val ok = withContext(Dispatchers.IO) {
             runCatching {
@@ -718,7 +732,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             "INSTALL_FAILED_UPDATE_INCOMPATIBLE" -> "A different-signed version is already on the watch — uninstall it first"
             "INSTALL_FAILED_VERSION_DOWNGRADE" -> "Watch already has a newer version"
             "INSTALL_FAILED_OLDER_SDK" -> "App needs a newer Wear OS version"
-            "INSTALL_FAILED_NO_MATCHING_ABIS" -> "App wasn't built for the watch's processor"
+            "INSTALL_FAILED_NO_MATCHING_ABIS" -> "This version is built for a different processor. Your watch needs the ${watchAbiList().firstOrNull()?.let { PhoneApps.abiName(it) } ?: "watch's"} version"
             "INSTALL_FAILED_INSUFFICIENT_STORAGE" -> "Watch is out of storage"
             "INSTALL_PARSE_FAILED_NO_CERTIFICATES" -> "APK isn't signed"
             "INSTALL_FAILED_MISSING_SHARED_LIBRARY" -> "App needs a library the watch doesn't have (phone-only app?)"

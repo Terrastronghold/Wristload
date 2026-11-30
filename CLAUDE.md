@@ -73,6 +73,9 @@ can't launch apps on Galaxy Watch — use Home-key double press or the tile. On 
 - 1.1.1: first build that reads the `updates` branch (Eli installed it by hand).
 - 1.2.0: split-APK bundles (.apkm/.xapk/.apks) — added so Eli can try the official Claude phone app on his Galaxy Watch 9.
 - 1.3.0: PC Stream — watch app (Home double-press / tile) that makes the phone open Artemis into the PC stream.
+- 1.9.1: Eli's phone YouTube failed INSTALL_FAILED_NO_MATCHING_ABIS on the Watch 9 (watch can't run that CPU build; not
+  bypassable). `PhoneApps.abisOf` checks before sending; `showAbiProblem` dialog explains + "Find it" opens APKMirror search
+  for the watch's variant (armeabi-v7a if the watch is 32-bit). Report now includes the watch's cpu abilist.
 - 1.9.0: "Send an app from this phone" (Install page) — `PhoneApps.list` (QUERY_ALL_PACKAGES; user apps + updated system
   apps like YouTube) copies base + split APKs into the queue → installMultiple. For YouTube/ReVanced on the watch.
   Don't bundle YouTube itself in updates (public repo; it's Google's app) — Eli sends his phone's copy.

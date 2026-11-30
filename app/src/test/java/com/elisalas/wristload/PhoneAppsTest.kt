@@ -50,4 +50,21 @@ class PhoneAppsTest {
         assertTrue(yt.isBundle && yt.bytes == 3000L)
         assertTrue(!apps.single { it.label == "GmsCore" }.isBundle)
     }
+
+    @Test
+    fun findsWhichProcessorsAnAppIsBuiltFor() {
+        val dir = File(app.cacheDir, "abi").apply { mkdirs() }
+        val base = File(dir, "base.apk")
+        java.util.zip.ZipOutputStream(base.outputStream()).use { z ->
+            z.putNextEntry(java.util.zip.ZipEntry("classes.dex")); z.write(1); z.closeEntry()
+        }
+        val split = File(dir, "split_config.arm64_v8a.apk").apply { writeBytes(ByteArray(10)) }
+        assertEquals(setOf("arm64-v8a"), PhoneApps.abisOf(listOf(base, split)))
+        val fat = File(dir, "fat.apk")
+        java.util.zip.ZipOutputStream(fat.outputStream()).use { z ->
+            for (a in listOf("armeabi-v7a", "arm64-v8a")) { z.putNextEntry(java.util.zip.ZipEntry("lib/$a/libx.so")); z.write(1); z.closeEntry() }
+        }
+        assertEquals(setOf("armeabi-v7a", "arm64-v8a"), PhoneApps.abisOf(listOf(fat)))
+        assertTrue(PhoneApps.abisOf(listOf(base)).isEmpty())
+    }
 }
