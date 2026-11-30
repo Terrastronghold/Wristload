@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Photos (user photo slot) needs Watch Face Format v4 / Wear OS 6 -->
+    <integer name="wff_version">4</integer>
+</resources>

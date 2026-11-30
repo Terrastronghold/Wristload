@@ -21,6 +21,8 @@
         <package android:name="com.limelight.noir" />
         <package android:name="com.limelight.root" />
         <package android:name="com.limelight.unofficial" />
+        <!-- Galaxy Wearable, to open its watch face editor -->
+        <package android:name="com.samsung.android.app.watchmanager" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="content" android:mimeType="*/*" />
@@ -74,6 +76,16 @@
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/wristload" />
             </intent-filter>
         </service>
+
+        <!-- Charger in/out → update the phone battery shown on the watch face -->
+        <receiver
+            android:name=".PowerReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
+                <action android:name="android.intent.action.ACTION_POWER_DISCONNECTED" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"

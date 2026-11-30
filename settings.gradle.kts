@@ -10,4 +10,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "WristLoad"
-include(":app", ":wear", ":libadb")
+include(":app", ":wear", ":libadb", ":watchface")

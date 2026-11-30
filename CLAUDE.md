@@ -23,6 +23,23 @@ Android phone app (Kotlin, Views) that installs/manages apps on Eli's Galaxy Wat
   `assets/wristload-watch.apk`; WristLoad installs it on the watch ("Install watch app" button).
   Bump `wear/` versionCode when changing it so WristLoad offers "Update watch app".
 
+- `watchface/` — "Photo Face", a Watch Face Format v4 (no-code) face, package `com.elisalas.wristload.face.photo`.
+  Photo slot (user fills it in Galaxy Wearable → Customize), per-photo color THEMES, time top/bottom option,
+  watch battery ring (left) + phone battery ComplicationSlot (right, default provider =
+  `wear/PhoneBatteryComplicationService`). Bundled into the phone APK as `assets/photo-face.apk`.
+  - EDIT `watchface/tools/gen_watchface.py` (THEMES list), then run it + `tools/gen_images.py` (preview).
+  - Validate with Google's validator: build from github.com/google/watchface
+    `third_party/wff/specification/validator` (javac + libs/*.jar, docs.zip of `documents/`), run
+    `... DWFValidationApplication 4 watchface/src/main/res/raw/watchface.xml`.
+  - Copyright: Eli's photos with known characters must NOT be embedded — only themes (colors) made to match;
+    he adds the photo himself in the photo slot.
+
+## Phone battery on the watch face
+Watch `PhoneBatteryComplicationService` reads the last value; if >5 min old it messages the phone
+`/wristload/battery-request`; phone `WatchCommandService` → `BatteryReporter.sendTo()` replies `/wristload/battery`
+[level, charging]; watch `WatchListenerService` stores it and requests a complication redraw. Phone also pushes on
+charger in/out (`PowerReceiver`).
+
 ## PC Stream (watch button → Artemis)
 Watch app sends message `/wristload/stream-pc` → phone `WatchCommandService` → `PcStream.launch` opens the
 saved `.art` file (exported from Artemis, a Moonlight fork; package `com.limelight.*`) via FileProvider;
@@ -45,6 +62,8 @@ can't launch apps on Galaxy Watch — use Home-key double press or the tile. On 
 - 1.1.1: first build that reads the `updates` branch (Eli installed it by hand).
 - 1.2.0: split-APK bundles (.apkm/.xapk/.apks) — added so Eli can try the official Claude phone app on his Galaxy Watch 9.
 - 1.3.0: PC Stream — watch app (Home double-press / tile) that makes the phone open Artemis into the PC stream.
+- 1.5.0: Watch faces tile — Photo Face (photo slot + "Jade & Gold" theme for Eli's green/gold art + Clean white),
+  phone battery complication; watch helper v2.
 - 1.4.3: corrected watch button path for Watch 9 (Buttons and gestures).
 - 1.4.2: sharing/opening a .art file to WristLoad sets the PC Stream target (Claude generated Eli's Desktop.art from his Apollo config).
 - 1.4.1: PC Stream step 1 uses Artemis wording ("Export Launcher File").

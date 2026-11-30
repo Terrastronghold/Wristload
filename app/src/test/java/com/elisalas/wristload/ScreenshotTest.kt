@@ -40,11 +40,11 @@ class ScreenshotTest {
         )
         settle()
         val root = act.window.decorView
-        val pages = linkedMapOf("home" to null, "install" to R.id.tileInstall, "apps" to R.id.tileApps, "pc" to R.id.tilePc)
+        val pages = linkedMapOf("home" to null, "install" to R.id.tileInstall, "apps" to R.id.tileApps, "pc" to R.id.tilePc, "faces" to R.id.tileFaces)
         for ((name, tile) in pages) {
             if (tile != null) { act.onBackPressedDispatcher.onBackPressed(); settle(); act.findViewById<View>(tile).performClick(); settle() }
             root.findViewById<View>(R.id.pageHome).animate().cancel()
-            listOf(R.id.pageInstall, R.id.pageApps, R.id.pagePc).forEach { root.findViewById<View>(it).apply { animate().cancel(); alpha = 1f; translationY = 0f } }
+            listOf(R.id.pageInstall, R.id.pageApps, R.id.pagePc, R.id.pageFaces).forEach { root.findViewById<View>(it).apply { animate().cancel(); alpha = 1f; translationY = 0f } }
             root.measure(View.MeasureSpec.makeMeasureSpec(1233, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2600, View.MeasureSpec.EXACTLY))
             root.layout(0, 0, 1233, 2600)
             val bmp = Bitmap.createBitmap(1233, 2600, Bitmap.Config.ARGB_8888)

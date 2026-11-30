@@ -309,49 +309,32 @@
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
 
-                    <FrameLayout
-                        android:id="@+id/tileEmpty1"
-                        android:layout_width="0dp"
-                        android:layout_height="164dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/tile_empty_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:foreground="?attr/selectableItemBackground">
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/tileFaces"
+                        style="@style/Tile"
+                        app:cardBackgroundColor="@color/tile_faces_bg">
 
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="match_parent"
-                            android:gravity="center"
                             android:orientation="vertical"
                             android:padding="18dp">
 
                             <ImageView
-                                android:layout_width="44dp"
-                                android:layout_height="44dp"
-                                android:background="@drawable/circle_outline"
-                                android:importantForAccessibility="no"
-                                android:padding="10dp"
-                                android:src="@drawable/ic_add"
-                                app:tint="@color/tile_empty_stroke" />
+                                style="@style/TileIcon"
+                                android:backgroundTint="@color/tile_faces"
+                                android:src="@drawable/ic_tool_faces" />
 
                             <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="10dp"
-                                android:text="Empty slot"
-                                android:textAppearance="?attr/textAppearanceTitleSmall"
-                                android:textColor="?android:attr/textColorSecondary" />
+                                style="@style/TileTitle"
+                                android:text="Watch faces" />
 
                             <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:gravity="center"
-                                android:text="Your next tool goes here"
-                                android:textAppearance="?attr/textAppearanceBodySmall"
-                                android:textColor="?android:attr/textColorSecondary" />
+                                android:id="@+id/tileFacesSub"
+                                style="@style/TileSub"
+                                android:text="Your photo, your colors" />
                         </LinearLayout>
-                    </FrameLayout>
+                    </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
 
                 <!-- Row 3 -->
@@ -751,6 +734,75 @@
                     android:layout_marginTop="12dp"
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?android:attr/textColorSecondary" />
+            </LinearLayout>
+
+            <!-- ============ WATCH FACES ============ -->
+            <LinearLayout
+                android:id="@+id/pageFaces"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/facePreview"
+                    android:layout_width="220dp"
+                    android:layout_height="220dp"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginBottom="12dp"
+                    android:contentDescription="Photo Face preview"
+                    android:src="@drawable/face_preview" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:layout_marginBottom="16dp"
+                    android:gravity="center_horizontal"
+                    android:text="Photo Face: your picture in the background, with the time, date, watch battery and phone battery on top."
+                    android:textAppearance="?attr/textAppearanceBodyMedium"
+                    android:textColor="?android:attr/textColorSecondary" />
+
+                <com.google.android.material.card.MaterialCardView
+                    style="@style/Card"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
+                    <LinearLayout
+                        android:id="@+id/faceSteps"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingVertical="8dp" />
+                </com.google.android.material.card.MaterialCardView>
+
+                <com.google.android.material.card.MaterialCardView
+                    style="@style/Card"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="18dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Themes"
+                            android:textAppearance="?attr/textAppearanceTitleMedium"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/faceThemes"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:lineSpacingMultiplier="1.3"
+                            android:textAppearance="?attr/textAppearanceBodyMedium" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
             </LinearLayout>
         </FrameLayout>
     </androidx.core.widget.NestedScrollView>

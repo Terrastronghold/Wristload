@@ -11,8 +11,8 @@ android {
         applicationId = "com.elisalas.wristload"
         minSdk = 30
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.4.3"
+        versionCode = 11
+        versionName = "1.5.0"
         buildConfigField("String", "UPDATE_REPO", "\"${project.findProperty("updateRepo") ?: ""}\"")
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
@@ -78,5 +78,12 @@ val copyWearApk by tasks.registering(Copy::class) {
     into(layout.buildDirectory.dir("generated/wearApk"))
     rename { "wristload-watch.apk" }
 }
+// Ship Photo Face (the watch face) too.
+val copyFaceApk by tasks.registering(Copy::class) {
+    dependsOn(":watchface:assembleRelease")
+    from(project(":watchface").layout.buildDirectory.file("outputs/apk/release/watchface-release.apk"))
+    into(layout.buildDirectory.dir("generated/wearApk"))
+    rename { "photo-face.apk" }
+}
 android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/wearApk"))
-tasks.named("preBuild") { dependsOn(copyWearApk) }
+tasks.named("preBuild") { dependsOn(copyWearApk, copyFaceApk) }

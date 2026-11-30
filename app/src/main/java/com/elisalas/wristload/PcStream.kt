@@ -122,6 +122,9 @@ object PcStream {
 /** Receives button presses from the PC Stream watch app. */
 class WatchCommandService : WearableListenerService() {
     override fun onMessageReceived(event: MessageEvent) {
-        if (event.path == PcStream.PATH) PcStream.launch(applicationContext, fromWatch = true)
+        when (event.path) {
+            PcStream.PATH -> PcStream.launch(applicationContext, fromWatch = true)
+            BatteryReporter.REQUEST -> BatteryReporter.sendTo(applicationContext, event.sourceNodeId)
+        }
     }
 }

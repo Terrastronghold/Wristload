@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
 
-    enum class Page(val title: String) { HOME("WristLoad"), INSTALL("Install apps"), APPS("Watch apps"), PC("PC Stream") }
+    enum class Page(val title: String) { HOME("WristLoad"), INSTALL("Install apps"), APPS("Watch apps"), PC("PC Stream"), FACES("Watch faces") }
     private var page = Page.HOME
     private val backToHome = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = showPage(Page.HOME)
@@ -102,7 +102,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showPage(p: Page, animate: Boolean = true) {
         page = p
-        val views = mapOf(Page.HOME to b.pageHome, Page.INSTALL to b.pageInstall, Page.APPS to b.pageApps, Page.PC to b.pagePc)
+        val views = mapOf(Page.HOME to b.pageHome, Page.INSTALL to b.pageInstall, Page.APPS to b.pageApps, Page.PC to b.pagePc, Page.FACES to b.pageFaces)
         for ((k, v) in views) {
             if (k == p) {
                 v.visibility = View.VISIBLE
@@ -116,6 +116,7 @@ class MainActivity : AppCompatActivity() {
         b.scroller.scrollTo(0, 0)
         vm.setAppsPageVisible(p == Page.APPS)
         if (p == Page.PC) renderPcCard()
+        if (p == Page.FACES) renderFaces()
         if (p == Page.HOME) renderHomeTiles()
     }
 
@@ -138,6 +139,11 @@ class MainActivity : AppCompatActivity() {
         }
         val done = pcSteps().count { it.done }
         b.tilePcSub.text = if (done == 4) "Ready · double-press the top button" else "Setup: $done of 4 done"
+        val face = vm.apps.value?.firstOrNull { it.pkg == MainViewModel.FACE_PACKAGE }
+        b.tileFacesSub.text = when {
+            face != null -> "Photo Face installed"
+            else -> "Your photo, your colors"
+        }
     }
 
     private fun showEmptySlot() {
@@ -160,7 +166,8 @@ class MainActivity : AppCompatActivity() {
         b.tileInstall.setOnClickListener { showPage(Page.INSTALL) }
         b.tileApps.setOnClickListener { showPage(Page.APPS) }
         b.tilePc.setOnClickListener { showPage(Page.PC) }
-        for (empty in listOf(b.tileEmpty1, b.tileEmpty2, b.tileEmpty3)) empty.setOnClickListener { showEmptySlot() }
+        b.tileFaces.setOnClickListener { showPage(Page.FACES) }
+        for (empty in listOf(b.tileEmpty2, b.tileEmpty3)) empty.setOnClickListener { showEmptySlot() }
 
         b.toolbar.inflateMenu(R.menu.main)
         b.toolbar.setOnMenuItemClickListener {
@@ -244,7 +251,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 launch { vm.update.collect(::renderUpdate) }
-                launch { combine(vm.apps, vm.conn) { _, _ -> }.collect { renderPcCard() } }
+                launch { combine(vm.apps, vm.conn) { _, _ -> }.collect { renderPcCard(); renderFaces() } }
                 launch {
                     combine(vm.queue, vm.apps, vm.conn, vm.phoneApks) { _, _, _, _ -> }.collect { renderHomeTiles() }
                 }
@@ -322,6 +329,66 @@ class MainActivity : AppCompatActivity() {
                 PcStream.lastTrigger(this) > 0, null, null,
             ),
         )
+    }
+
+    private fun renderFaces() {
+        val connected = vm.conn.value is Conn.Connected
+        val apps = vm.apps.value
+        val helper = apps?.firstOrNull { it.pkg == packageName }
+        val helperOk = helper != null && (helper.version.toLongOrNull() ?: 0) >= vm.bundledWatchVersion
+        val face = apps?.firstOrNull { it.pkg == MainViewModel.FACE_PACKAGE }
+        val faceOk = face != null && (face.version.toLongOrNull() ?: 0) >= vm.bundledFaceVersion
+        val steps = listOf(
+            Step(
+                "Update the watch helper",
+                when {
+                    !connected -> "Connect to your watch first"
+                    helperOk -> "Up to date · shows your phone's battery"
+                    else -> "Lets the face show your phone's battery"
+                },
+                helperOk, if (helperOk) null else if (helper == null) "Install" else "Update",
+            ) { if (connected) { vm.installWatchCompanion(); showPage(Page.INSTALL) } else vm.connect() },
+            Step(
+                "Install Photo Face",
+                when {
+                    !connected -> "Connect to your watch first"
+                    faceOk -> "Installed"
+                    face != null -> "A newer version is ready"
+                    else -> "Adds the watch face to your watch"
+                },
+                faceOk, if (faceOk) null else if (face == null) "Install" else "Update",
+            ) { if (connected) { vm.installPhotoFace(); showPage(Page.INSTALL) } else vm.connect() },
+            Step(
+                "Put it on your watch",
+                "Touch and hold your watch face, swipe to the end, tap +, then choose Photo Face",
+                false, null, null,
+            ),
+            Step(
+                "Add your photo and theme",
+                "Galaxy Wearable app → Watch faces → Photo Face → Customize → pick your Photo, then a Theme",
+                false, "Open",
+            ) {
+                val launch = packageManager.getLaunchIntentForPackage("com.samsung.android.app.watchmanager")
+                if (launch != null) startActivity(launch) else snack("Open the Galaxy Wearable app on your phone")
+            },
+        )
+        b.faceSteps.removeAllViews()
+        steps.forEachIndexed { i, s ->
+            val row = ItemStepBinding.inflate(layoutInflater, b.faceSteps, false)
+            row.num.text = "${i + 1}"
+            row.num.visibility = if (s.done) View.GONE else View.VISIBLE
+            row.check.visibility = if (s.done) View.VISIBLE else View.GONE
+            row.title.text = s.title
+            row.sub.text = s.sub
+            row.action.visibility = if (s.action != null) View.VISIBLE else View.GONE
+            row.action.text = s.action
+            row.action.setOnClickListener { s.onAction?.invoke() }
+            b.faceSteps.addView(row.root)
+        }
+        b.faceThemes.text = "• Jade & Gold: made for your green-and-gold artwork\n" +
+            "• Clean white: goes with any photo\n\n" +
+            "Want a theme for another picture? Send it to Claude and it'll show up here after an update. " +
+            "In Customize you can also move the time to the top or bottom."
     }
 
     private fun renderPcCard() {

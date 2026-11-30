@@ -12,6 +12,8 @@
     <color name="tile_apps_bg">#E0F4EE</color>
     <color name="tile_pc">#7048E8</color>
     <color name="tile_pc_bg">#EEE8FF</color>
+    <color name="tile_faces">#D93B78</color>
+    <color name="tile_faces_bg">#FCE4EE</color>
     <color name="tile_empty_stroke">#B8BEC6</color>
     <color name="hero_bg">#F1F4F9</color>
 </resources>

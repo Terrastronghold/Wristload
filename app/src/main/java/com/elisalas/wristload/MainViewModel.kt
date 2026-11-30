@@ -270,27 +270,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Installs the PC Stream watch app that ships inside WristLoad. */
-    fun installWatchCompanion() = viewModelScope.launch {
+    fun installWatchCompanion() = installBundled(WATCH_APK_ASSET, "WristLoad watch helper")
+
+    /** Installs Photo Face, the watch face that ships inside WristLoad. */
+    fun installPhotoFace() = installBundled(FACE_APK_ASSET, "Photo Face")
+
+    private fun installBundled(asset: String, label: String) = viewModelScope.launch {
         if (_conn.value !is Conn.Connected) { say("Connect to your watch first"); return@launch }
         val ok = withContext(Dispatchers.IO) {
             runCatching {
                 val id = ids.incrementAndGet()
                 val file = queueFile(id)
-                ctx.assets.open(WATCH_APK_ASSET).use { input -> file.outputStream().use { input.copyTo(it) } }
-                enqueue(id, "PC Stream (watch app)", file)
-            }.onFailure { say("Couldn't prepare the watch app: ${it.message}") }.isSuccess
+                ctx.assets.open(asset).use { input -> file.outputStream().use { input.copyTo(it) } }
+                enqueue(id, label, file)
+            }.onFailure { say("Couldn't prepare $label: ${it.message}") }.isSuccess
         }
         if (ok) installAll()
     }
 
+    private fun bundledVersion(asset: String): Long = runCatching {
+        val f = File(ctx.cacheDir, "bundled-$asset")
+        ctx.assets.open(asset).use { input -> f.outputStream().use { input.copyTo(it) } }
+        ApkInfo.parse(ctx, f, null)?.versionCode.also { f.delete() }
+    }.getOrNull() ?: 0L
+
     /** Version code of the watch app bundled in this build. */
-    val bundledWatchVersion: Long by lazy {
-        runCatching {
-            val f = File(ctx.cacheDir, "bundled-watch.apk")
-            ctx.assets.open(WATCH_APK_ASSET).use { input -> f.outputStream().use { input.copyTo(it) } }
-            ApkInfo.parse(ctx, f, null)?.versionCode.also { f.delete() }
-        }.getOrNull() ?: 0L
-    }
+    val bundledWatchVersion: Long by lazy { bundledVersion(WATCH_APK_ASSET) }
+    val bundledFaceVersion: Long by lazy { bundledVersion(FACE_APK_ASSET) }
 
     private fun queueFile(id: Long) = File(File(ctx.cacheDir, "queue").apply { mkdirs() }, "$id.apk")
 
@@ -607,6 +613,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         private const val MAX_ICON_PULL = 50L * 1024 * 1024
         const val WATCH_APK_ASSET = "wristload-watch.apk"
+        const val FACE_APK_ASSET = "photo-face.apk"
+        const val FACE_PACKAGE = "com.elisalas.wristload.face.photo"
         /** Installing(progress) value meaning "waiting for the watch to be free". */
         const val WAITING = -1f
         private const val STALL_MS = 45_000L
