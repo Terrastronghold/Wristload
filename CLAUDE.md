@@ -73,6 +73,9 @@ can't launch apps on Galaxy Watch — use Home-key double press or the tile. On 
 - 1.1.1: first build that reads the `updates` branch (Eli installed it by hand).
 - 1.2.0: split-APK bundles (.apkm/.xapk/.apks) — added so Eli can try the official Claude phone app on his Galaxy Watch 9.
 - 1.3.0: PC Stream — watch app (Home double-press / tile) that makes the phone open Artemis into the PC stream.
+- 1.9.0: "Send an app from this phone" (Install page) — `PhoneApps.list` (QUERY_ALL_PACKAGES; user apps + updated system
+  apps like YouTube) copies base + split APKs into the queue → installMultiple. For YouTube/ReVanced on the watch.
+  Don't bundle YouTube itself in updates (public repo; it's Google's app) — Eli sends his phone's copy.
 - 1.8.0: face editor style options (clock font Modern/Classic/Tall, text size S/M/L, shade, ring thickness, accent dots
   picked from the picture — all patched into the template by `FaceMaker.patchXml`, 54 combos validated in FaceMakerTest);
   template heart/steps chips use fixed icons (complication icons were a suspect for "face doesn't load");

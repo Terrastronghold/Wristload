@@ -31,6 +31,8 @@
 
     <!-- Install its own updates -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- "Send an app from this phone" lists the phone's installed apps. WristLoad is sideloaded, not on Play. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
     <!-- Find APKs in Downloads -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 

@@ -189,6 +189,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Install queue
+        b.sendPhoneAppBtn.setOnClickListener { showPhoneAppPicker() }
         b.addBtn.setOnClickListener {
             // */* so .apkm/.xapk/.apks bundles can be picked too; contents are checked after.
             pickApks.launch(arrayOf("*/*"))
@@ -867,6 +868,73 @@ class MainActivity : AppCompatActivity() {
             )
             .setPositiveButton("Got it", null)
             .show()
+    }
+
+    /** Searchable list of apps installed on this phone; tapping one sends it to the watch. */
+    private fun showPhoneAppPicker() {
+        lifecycleScope.launch {
+            val apps = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { PhoneApps.list(this@MainActivity) }
+            if (apps.isEmpty()) return@launch snack("Couldn't find any apps on this phone")
+            val d = resources.displayMetrics.density
+            val pad = (20 * d).toInt()
+            val search = com.google.android.material.textfield.TextInputEditText(this@MainActivity).apply {
+                hint = "Search your apps"; setSingleLine()
+            }
+            val searchBox = com.google.android.material.textfield.TextInputLayout(this@MainActivity).apply {
+                setPadding(pad, 0, pad, 0); addView(search)
+            }
+            var shown = apps
+            val adapter = object : android.widget.BaseAdapter() {
+                override fun getCount() = shown.size
+                override fun getItem(i: Int) = shown[i]
+                override fun getItemId(i: Int) = i.toLong()
+                override fun getView(i: Int, convert: View?, parent: android.view.ViewGroup): View {
+                    val app = shown[i]
+                    val row = (convert as? android.widget.LinearLayout) ?: android.widget.LinearLayout(this@MainActivity).apply {
+                        orientation = android.widget.LinearLayout.HORIZONTAL
+                        gravity = android.view.Gravity.CENTER_VERTICAL
+                        setPadding(pad, (10 * d).toInt(), pad, (10 * d).toInt())
+                        addView(android.widget.ImageView(context).apply {
+                            layoutParams = android.widget.LinearLayout.LayoutParams((40 * d).toInt(), (40 * d).toInt()).apply { marginEnd = (14 * d).toInt() }
+                        })
+                        addView(android.widget.LinearLayout(context).apply {
+                            orientation = android.widget.LinearLayout.VERTICAL
+                            addView(android.widget.TextView(context).apply { textSize = 16f })
+                            addView(android.widget.TextView(context).apply { textSize = 12f; alpha = 0.7f })
+                        })
+                    }
+                    (row.getChildAt(0) as android.widget.ImageView).setImageDrawable(PhoneApps.icon(this@MainActivity, app.pkg))
+                    val texts = row.getChildAt(1) as android.widget.LinearLayout
+                    (texts.getChildAt(0) as android.widget.TextView).text = app.label
+                    (texts.getChildAt(1) as android.widget.TextView).text =
+                        listOf(app.version.takeIf { it.isNotBlank() }?.let { "v$it" }, PhoneApps.sizeText(app.bytes)).filterNotNull().joinToString(" · ")
+                    return row
+                }
+            }
+            val list = android.widget.ListView(this@MainActivity).apply {
+                this.adapter = adapter
+                layoutParams = android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, (420 * d).toInt())
+            }
+            search.doAfterTextChanged { q ->
+                val t = q?.toString()?.trim().orEmpty().lowercase()
+                shown = if (t.isEmpty()) apps else apps.filter { t in it.label.lowercase() || t in it.pkg.lowercase() }
+                adapter.notifyDataSetChanged()
+            }
+            val content = android.widget.LinearLayout(this@MainActivity).apply {
+                orientation = android.widget.LinearLayout.VERTICAL; addView(searchBox); addView(list)
+            }
+            val dialog = MaterialAlertDialogBuilder(this@MainActivity)
+                .setTitle("Send an app to your watch")
+                .setMessage("Phone apps aren't made for a small round screen, so some may look cramped or not open.")
+                .setView(content)
+                .setNegativeButton("Cancel", null)
+                .show()
+            list.setOnItemClickListener { _, _, i, _ ->
+                val app = shown[i]
+                dialog.dismiss()
+                vm.sendInstalledApp(app)
+            }
+        }
     }
 
     /** Collects what went wrong (crash, recent errors, watch face log) for the user to copy and send. */

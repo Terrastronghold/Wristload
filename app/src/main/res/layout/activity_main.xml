@@ -447,7 +447,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
                     android:layout_marginBottom="16dp"
-                    android:text="Pick an app file, share one to WristLoad, or choose from your Downloads below."
+                    android:text="Send an app that's already on your phone, pick an app file, or choose from your Downloads below."
                     android:textAppearance="?attr/textAppearanceBodyMedium"
                     android:textColor="?android:attr/textColorSecondary" />
 
@@ -460,6 +460,18 @@
                     android:textAppearance="?attr/textAppearanceTitleSmall"
                     app:cornerRadius="20dp"
                     app:icon="@drawable/ic_add" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/sendPhoneAppBtn"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="60dp"
+                    android:layout_marginTop="-6dp"
+                    android:layout_marginBottom="16dp"
+                    android:text="Send an app from this phone"
+                    android:textAppearance="?attr/textAppearanceTitleSmall"
+                    app:cornerRadius="20dp"
+                    app:icon="@drawable/ic_watch" />
 
                 <!-- Install queue -->
                 <com.google.android.material.card.MaterialCardView

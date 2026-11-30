@@ -343,6 +343,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (ok) installAll() else say("Couldn't read ${apk.file.name}")
     }
 
+    /** Copies an app installed on this phone (base + split APKs) to the watch. */
+    fun sendInstalledApp(app: InstalledApp) = viewModelScope.launch {
+        if (_conn.value !is Conn.Connected) { say("Connect to your watch first"); return@launch }
+        say("Getting ${app.label} ready…")
+        val ok = withContext(Dispatchers.IO) {
+            runCatching {
+                val id = ids.incrementAndGet()
+                val file = queueFile(id)
+                app.files.first().copyTo(file, overwrite = true)
+                var parts: List<File>? = null
+                if (app.isBundle) {
+                    val dir = File(ctx.cacheDir, "queue/$id-parts").apply { deleteRecursively(); mkdirs() }
+                    parts = app.files.mapIndexed { i, f -> f.copyTo(File(dir, if (i == 0) "base.apk" else f.name), overwrite = true) }
+                }
+                val meta = ApkInfo.parse(ctx, file, File(ctx.cacheDir, "queue/$id.png"))
+                Diagnostics.note("send ${app.pkg} ${app.version}: ${app.files.joinToString { it.name }}")
+                _queue.update { it + QueueItem(id, app.label, file, meta, parts = parts) }
+            }.onFailure { say("Couldn't copy ${app.label}: ${it.message}") }.isSuccess
+        }
+        if (ok) installAll()
+    }
+
     /** Installs the PC Stream watch app that ships inside WristLoad. */
     fun installWatchCompanion() = installBundled(WATCH_APK_ASSET, "WristLoad watch helper")
 

@@ -1,0 +1,53 @@
+package com.elisalas.wristload
+
+import android.app.Application
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class PhoneAppsTest {
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+
+    private fun add(pkg: String, label: String, flags: Int, splits: List<String> = emptyList()) {
+        val dir = File(app.cacheDir, pkg).apply { mkdirs() }
+        val base = File(dir, "base.apk").apply { writeBytes(ByteArray(2000)) }
+        val splitFiles = splits.map { File(dir, it).apply { writeBytes(ByteArray(500)) } }
+        val ai = ApplicationInfo().apply {
+            packageName = pkg; nonLocalizedLabel = label; this.flags = flags
+            sourceDir = base.path; publicSourceDir = base.path
+            splitSourceDirs = splitFiles.map { it.path }.toTypedArray().takeIf { it.isNotEmpty() }
+        }
+        shadowOf(app.packageManager).installPackage(PackageInfo().apply {
+            packageName = pkg; versionName = "1.0"; applicationInfo = ai
+        })
+    }
+
+    @Test
+    fun listsUserAndUpdatedAppsWithTheirSplits() {
+        add("com.google.android.youtube", "YouTube",
+            ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP,
+            listOf("split_config.arm64_v8a.apk", "split_config.xxhdpi.apk"))
+        add("app.revanced.android.gms", "GmsCore", 0)
+        add("com.samsung.untouched", "Factory app", ApplicationInfo.FLAG_SYSTEM)
+
+        val apps = PhoneApps.list(app)
+        val names = apps.map { it.label }
+        assertTrue("YouTube" in names && "GmsCore" in names)
+        assertTrue("Factory app" !in names)
+        val yt = apps.single { it.pkg == "com.google.android.youtube" }
+        assertEquals(3, yt.files.size)
+        assertEquals("base.apk", yt.files.first().name)
+        assertTrue(yt.isBundle && yt.bytes == 3000L)
+        assertTrue(!apps.single { it.label == "GmsCore" }.isBundle)
+    }
+}
