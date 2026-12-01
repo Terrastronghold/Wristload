@@ -994,7 +994,7 @@ class MainActivity : AppCompatActivity() {
                 appendLine(Diagnostics.header())
                 if (crash != null) { appendLine("--- crash ---"); appendLine(crash.take(4000)) }
                 appendLine("--- recent ---"); appendLine(Diagnostics.recent().takeLast(3000))
-                appendLine(watch.take(5000))
+                appendLine(watch.take(9000))
             }
             val view = android.widget.TextView(this@MainActivity).apply {
                 this.text = text; textSize = 11f; setTextIsSelectable(true)

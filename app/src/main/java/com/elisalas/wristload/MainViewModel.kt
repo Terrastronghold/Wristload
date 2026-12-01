@@ -148,9 +148,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val model = adb().exec("getprop ro.product.model").trim() + " · " + adb().exec("getprop ro.product.cpu.abilist").trim()
                 val wear = adb().exec("getprop ro.build.version.release").trim()
                 val faces = adb().exec("pm list packages com.elisalas").trim()
-                val log = adb().exec("logcat -d -t 4000 *:W").lineSequence()
-                    .filter { l -> listOf("watchface", "WatchFace", "wff", "Wff", "elisalas", "Complication", "FATAL").any { it in l } }
-                    .toList().takeLast(60).joinToString("\n")
+                val keys = listOf("watchface", "WatchFace", "watch_face", "Watchface", "wff", "Wff", "WFF", "DWF", "Dwf", "dwf",
+                    "elisalas", "face.my", "Complication", "FATAL", "AndroidRuntime")
+                val log = adb().exec("logcat -d -t 8000 *:I").lineSequence()
+                    .filter { l -> keys.any { it in l } && (" E " in l || " W " in l || "rror" in l || "xception" in l || "ail" in l || "elisalas" in l) }
+                    .toList().takeLast(90).joinToString("\n") { it.take(220) }
                 "Watch: $model · Wear OS $wear\n$faces\n--- watch log ---\n${log.ifBlank { "(nothing relevant)" }}"
             }.getOrElse { "(couldn't read watch log: ${it.message})" }
         }
