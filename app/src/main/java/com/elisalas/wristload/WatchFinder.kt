@@ -101,6 +101,19 @@ class WatchFinder(context: Context) {
     }.getOrDefault(emptySet())
 
     companion object {
+        /** This phone's own IPv4 addresses (Wi-Fi etc.), for spotting a watch on a different network. */
+        fun phoneIpv4s(): List<String> = runCatching {
+            NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
+                .flatMap { it.inetAddresses.toList() }.filterIsInstance<Inet4Address>().mapNotNull { it.hostAddress }
+        }.getOrDefault(emptyList())
+
+        /** True when [watchIp] can't be on the same Wi-Fi as any of [phoneIps] (different first two numbers). */
+        fun differentNetwork(watchIp: String, phoneIps: List<String>): Boolean {
+            fun net(ip: String) = ip.split('.').take(2).joinToString(".")
+            val phoneWifi = phoneIps.filter { !it.startsWith("100.") } // skip mobile-data/VPN style addresses
+            return phoneWifi.isNotEmpty() && phoneWifi.none { net(it) == net(watchIp) }
+        }
+
         const val PAIRING = "_adb-tls-pairing._tcp"
         const val CONNECT = "_adb-tls-connect._tcp"
     }

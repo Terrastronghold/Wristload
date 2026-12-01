@@ -89,3 +89,13 @@ class WatchSizeTest {
         org.junit.Assert.assertEquals(340 to null, vm.parseDensity("Physical density: 340"))
     }
 }
+
+class NetworkCheckTest {
+    @org.junit.Test
+    fun spotsAWatchOnAnotherWifi() {
+        org.junit.Assert.assertTrue(WatchFinder.differentNetwork("10.0.0.191", listOf("192.168.68.52")))
+        org.junit.Assert.assertFalse(WatchFinder.differentNetwork("192.168.68.75", listOf("192.168.68.52")))
+        org.junit.Assert.assertFalse(WatchFinder.differentNetwork("10.0.0.191", listOf("10.0.0.12", "100.84.3.9")))
+        org.junit.Assert.assertFalse(WatchFinder.differentNetwork("10.0.0.191", emptyList()))
+    }
+}

@@ -222,6 +222,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         var round = 0
         do {
             val candidates = if (manual != null) listOf(manual) else findCandidates(if (round == 0) 5_000 else 3_000)
+            Diagnostics.note("round ${round + 1}: trying ${candidates.ifEmpty { listOf("nothing found") }.joinToString()} (phone ${WatchFinder.phoneIpv4s().joinToString()})")
+            val watchIp = WatchLink.lastAnnouncedHost
+            if (manual == null && watchIp != null && WatchFinder.differentNetwork(watchIp, WatchFinder.phoneIpv4s())) {
+                _conn.value = Conn.Disconnected
+                Diagnostics.note("watch $watchIp is on a different network")
+                this.say("Your watch is on a different Wi-Fi network than your phone (watch: $watchIp, phone: ${WatchFinder.phoneIpv4s().joinToString()}). " +
+                    "Put both on the same Wi-Fi, then tap Connect.")
+                return
+            }
             for (ep in candidates) {
                 _conn.value = Conn.Busy(if (round == 0) "Connecting to your watch…" else "Waking your watch's Wi-Fi…")
                 val result = tryConnect(ep)
@@ -235,6 +244,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     return
                 }
                 lastError = result.exceptionOrNull()
+                Diagnostics.note("  $ep failed: ${lastError?.javaClass?.simpleName}: ${lastError?.message?.take(100)}")
                 if (lastError is AdbPairingRequiredException) break
             }
             if (manual != null || lastError is AdbPairingRequiredException) break
@@ -248,6 +258,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val e = lastError
         say(when {
             e is AdbPairingRequiredException -> "This watch hasn't been paired with WristLoad yet. Tap Pair."
+            woke && WatchLink.lastAnnouncedHost != null -> "Your watch is on Wi-Fi but didn't let WristLoad in. On the watch, check for an \"Allow wireless debugging on this network?\" message and tap Always allow — or turn Wireless debugging off and on — then tap Connect."
             woke -> "Your watch didn't come onto Wi-Fi. Make sure its Wi-Fi isn't switched off and it's on the same network as your phone."
             e == null -> "No watch found. Turn on Wireless debugging on the watch, then tap Connect. (Once the watch helper is installed, WristLoad does this for you.)"
             else -> "Couldn't connect: ${e.message ?: "unknown error"}"
