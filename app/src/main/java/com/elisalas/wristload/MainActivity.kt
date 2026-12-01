@@ -521,7 +521,7 @@ class MainActivity : AppCompatActivity() {
                     val bg = FaceMaker.cropSquare(src, spec.crop)
                     val theme = editorTheme(spec, bg)
                     FaceMaker.saveSlot(this@MainActivity, spec, src, FaceMaker.preview(this@MainActivity, bg, theme, spec))
-                    Diagnostics.note("build My Face ${spec.slot} at ${px}px, theme ${spec.themeId}, ${spec.font}/${spec.size}")
+                    Diagnostics.note("build My Face ${spec.slot} at ${px}px, theme ${spec.themeId}, ${spec.font}/${spec.size}, time ${spec.layout}")
                     FaceMaker.build(this@MainActivity, spec, src, theme, px)
                 }
             }

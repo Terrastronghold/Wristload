@@ -412,9 +412,19 @@ object FaceMaker {
         return signed
     }
 
-    /** Sets the "From your photo" colors and the starting theme / time position. */
+    /**
+     * Puts the user's choices into the face. The watch remembers the options last picked for each face (theme, time
+     * position) and keeps them when the face is updated, so every option is made identical to what was chosen in
+     * WristLoad: whatever the watch remembers, it shows this design. (The option lists stay, unchanged, so the
+     * watch's saved settings still match the face.)
+     */
     fun patchXml(xml: String, theme: FaceTheme, spec: FaceSpec): String {
-        var out = xml.replace(Regex("""(<ColorOption id="photo"[^>]*colors=")[^"]*(")""")) { it.groupValues[1] + theme.toWff() + it.groupValues[2] }
+        var out = xml.replace(Regex("""(<ColorOption id="[^"]+"[^>]*colors=")[^"]*(")""")) { it.groupValues[1] + theme.toWff() + it.groupValues[2] }
+        val layouts = Regex("""(<ListConfiguration id="layout">\s*<ListOption id="bottom">)(.*?)(</ListOption>\s*<ListOption id="top">)(.*?)(</ListOption>)""", RegexOption.DOT_MATCHES_ALL)
+        out = out.replace(layouts) { m ->
+            val chosen = if (spec.layout == "top") m.groupValues[4] else m.groupValues[2]
+            m.groupValues[1] + chosen + m.groupValues[3] + chosen + m.groupValues[5]
+        }
         val option = when (spec.themeId) { "clean" -> "clean"; "jade" -> "jade"; else -> "photo" }
         out = out.replace(Regex("""(<ColorConfiguration id="theme"[^>]*defaultValue=")[^"]*(")""")) { it.groupValues[1] + option + it.groupValues[2] }
         out = out.replace(Regex("""(<ListConfiguration id="layout" displayName[^>]*defaultValue=")[^"]*(")""")) { it.groupValues[1] + spec.layout + it.groupValues[2] }

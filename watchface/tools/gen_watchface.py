@@ -133,7 +133,7 @@ def build(variant):
           primaryProviderType="RANGED_VALUE"/>
       <BoundingBox x="105" y="196" width="100" height="76"/>
       <Complication type="RANGED_VALUE">
-        <PartDraw x="0" y="0" width="225" height="450" name="phoneRing">{arc(0, 160, 20, C(4), "COUNTER_CLOCKWISE")}{arc(0, 160, 20, C(2), "COUNTER_CLOCKWISE", "160 - 140 * clamp([COMPLICATION.RANGED_VALUE_VALUE] / max([COMPLICATION.RANGED_VALUE_MAX], 1), 0, 1)")}
+        <PartDraw x="0" y="0" width="225" height="450" name="phoneRing">{arc(0, 160, 20, C(4), "COUNTER_CLOCKWISE")}{arc(0, 160, 20, C(2), "COUNTER_CLOCKWISE", "160 - 140 * clamp(([COMPLICATION.RANGED_VALUE_VALUE] - [COMPLICATION.RANGED_VALUE_MIN]) / ([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN] + 0.001), 0, 1)")}
           <Variant mode="AMBIENT" target="alpha" value="140"/>
         </PartDraw>
         <Group x="0" y="0" width="225" height="450" name="phoneLabel">{battery_label(105, BAND_Y, 90, "END", "ic_phone", "%s", ["[COMPLICATION.TEXT]"])}

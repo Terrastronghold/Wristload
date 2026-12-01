@@ -148,6 +148,41 @@ class FaceMakerTest {
         File("/tmp/shots/preview_sheet.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    /** Expressions may only use functions Samsung's watch runtime supports (max()/min() failed on Eli's Watch 9). */
+    @Test
+    fun expressionsUseOnlySupportedFunctions() {
+        for (flavor in listOf("my", "photo")) {
+            val xml = File("../watchface/src/$flavor/res/raw/watchface.xml").readText()
+            val exprs = Regex("""(?:value|expression)="([^"]*\[[^"]*)"""").findAll(xml).map { it.groupValues[1] }.toList()
+            assertTrue(exprs.isNotEmpty())
+            for (e in exprs) {
+                val fns = Regex("""([a-zA-Z_]+)\(""").findAll(e).map { it.groupValues[1] }.toSet()
+                assertTrue("$flavor: unsupported function in $e", (fns - setOf("clamp", "round", "floor", "ceil", "abs")).isEmpty())
+            }
+        }
+    }
+
+    /** The watch keeps the last-picked options when a face updates, so every option must show what was chosen. */
+    @Test
+    fun watchSettingsCantOverrideTheChosenDesign() {
+        val xml = File("../watchface/src/my/res/raw/watchface.xml").readText()
+        val bg = FaceMaker.cropSquare(samplePhoto(), CropState())
+        val out = File("/tmp/shots/baked").apply { mkdirs() }
+        for (layout in listOf("top", "bottom")) for (themeId in listOf("p2", "clean")) {
+            val spec = FaceSpec(1, layout = layout, themeId = themeId, show = FaceParts.ALL.toSet())
+            val theme = FaceMaker.themeFor(spec, bg)
+            val patched = FaceMaker.patchXml(xml, theme, spec)
+            val colors = Regex("""<ColorOption id="[^"]+"[^>]*colors="([^"]*)"""").findAll(patched).map { it.groupValues[1] }.toList()
+            assertEquals(3, colors.size)
+            assertTrue("every theme option = chosen colors", colors.all { it == theme.toWff() })
+            val other = if (layout == "top") "bottomLayout" else "topLayout"
+            assertTrue("only the chosen time position is in the face", !patched.contains("name=\"$other\""))
+            assertEquals(2, Regex("""name="${layout}Layout"""").findAll(patched).count())
+            assertTrue("option lists unchanged", patched.contains("""<ListOption id="top"""") && patched.contains("""<ListOption id="bottom"""") && patched.contains("""<ColorOption id="jade""""))
+            File(out, "$layout-$themeId.xml").writeText(FaceMaker.scaleXml(patched, 480))
+        }
+    }
+
     @Test
     fun specSurvivesSaving() {
         val spec = FaceSpec(3, CropState(0.3f, 0.6f, 2.5f), "jade", "top", setOf(FaceParts.STEPS))

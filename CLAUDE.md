@@ -81,6 +81,10 @@ can't launch apps on Galaxy Watch — use Home-key double press or the tile. On 
 - 1.1.1: first build that reads the `updates` branch (Eli installed it by hand).
 - 1.2.0: split-APK bundles (.apkm/.xapk/.apks) — added so Eli can try the official Claude phone app on his Galaxy Watch 9.
 - 1.3.0: PC Stream — watch app (Home double-press / tile) that makes the phone open Artemis into the PC stream.
+- 1.12.1: Watch REMEMBERS the last-picked UserConfiguration options per face across updates (Eli chose bottom, watch
+  kept top). `patchXml` now makes every ColorOption = chosen colors and both layout ListOptions = chosen layout (option
+  lists unchanged so stored styles still match). Phone ring used `max()` → "DWF:Expression ... failed" on Samsung; now
+  min/max-range math; FaceMakerTest.expressionsUseOnlySupportedFunctions allows only clamp/round/floor/ceil/abs.
 - 1.12.0: faces built at the watch's real resolution (`wm size` → prefs watchPx; `FaceMaker.scaleXml` scales geometry
   attrs, user_bg at px) + phone preview drawn at view px — fixes blurry text. Bigger text everywhere (template size tokens
   111/23/19 → FaceStyle time 96/112/128, Tall ×1.12, date 21/24/27, labels 18/20/22; semibold labels; new layout in

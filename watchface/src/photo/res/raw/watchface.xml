@@ -112,7 +112,7 @@
               <Stroke color="[CONFIGURATION.theme.4]" thickness="5" cap="ROUND"/>
             </Arc>
             <Arc centerX="0" centerY="225" width="426" height="426" startAngle="160" endAngle="20" direction="COUNTER_CLOCKWISE">
-              <Transform target="endAngle" value="160 - 140 * clamp([COMPLICATION.RANGED_VALUE_VALUE] / max([COMPLICATION.RANGED_VALUE_MAX], 1), 0, 1)"/>
+              <Transform target="endAngle" value="160 - 140 * clamp(([COMPLICATION.RANGED_VALUE_VALUE] - [COMPLICATION.RANGED_VALUE_MIN]) / ([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN] + 0.001), 0, 1)"/>
               <Stroke color="[CONFIGURATION.theme.2]" thickness="5" cap="ROUND"/>
             </Arc>
           <Variant mode="AMBIENT" target="alpha" value="140"/>
