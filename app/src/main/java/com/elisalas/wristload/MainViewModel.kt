@@ -306,6 +306,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } else grantHelper()
     }
 
+    /** Asks the watch to switch to a watch face we just installed (Wear OS's own debug command). */
+    private suspend fun setActiveFace(pkg: String, label: String) {
+        val out = withContext(Dispatchers.IO) {
+            adbLock.withLock {
+                runCatching {
+                    adb().exec("am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation set-watchface --es watchFaceId $pkg").trim()
+                }.getOrElse { it.toString() }
+            }
+        }
+        Diagnostics.note("set-watchface $pkg → ${out.take(120)}")
+        say("$label is on your watch. If the face didn't switch, touch and hold the watch face, swipe to the end, tap +, and pick $label.")
+    }
+
     private suspend fun grantHelper() = withContext(Dispatchers.IO) {
         adbLock.withLock {
             val pkg = ctx.packageName
@@ -589,6 +602,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     if (out.contains("Success")) {
                         ok++; setStatus(item.id, ItemStatus.Done)
                         if (item.meta?.pkg == ctx.packageName) grantHelper()
+                        item.meta?.pkg?.takeIf { it.startsWith("$FACE_PREFIX.") }?.let { setActiveFace(it, item.meta.label) }
                     } else {
                         setStatus(item.id, ItemStatus.Failed(friendlyError(out)))
                     }
@@ -837,6 +851,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private const val PING_TIMEOUT_MS = 8_000L
         private const val RECONNECT_TRIES = 2
         private const val WAKE_WAIT_MS = 25_000L
+        private const val FACE_PREFIX = "com.elisalas.wristload.face"
         private val WATCH_SIZES = floatArrayOf(1f, 0.8f, 0.62f)
         private const val RENEW_EVERY = 8 // keep-alive rounds (15 s each) between Wi-Fi hold renewals
     }

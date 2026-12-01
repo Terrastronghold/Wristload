@@ -81,6 +81,10 @@ can't launch apps on Galaxy Watch — use Home-key double press or the tile. On 
 - 1.1.1: first build that reads the `updates` branch (Eli installed it by hand).
 - 1.2.0: split-APK bundles (.apkm/.xapk/.apks) — added so Eli can try the official Claude phone app on his Galaxy Watch 9.
 - 1.3.0: PC Stream — watch app (Home double-press / tile) that makes the phone open Artemis into the PC stream.
+- 1.11.0: faces contained classes.dex despite hasCode=false (WFF faces must have no code) — watchface release now
+  minifies (no dex; resources kept) and `FaceMaker.build` drops any *.dex; face versionCode 2. After a made/bundled face
+  installs, `setActiveFace()` sends `am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation
+  set-watchface --es watchFaceId <pkg>` (may be ignored by Samsung; message tells Eli the manual way too).
 - 1.10.0: steady connection (see Connection reliability) + menu "Watch screen size" (`wm density` 100/80/62% of physical;
   reset = Normal) so phone apps like YouTube fit more inside the round screen.
 - 1.9.1: Eli's phone YouTube failed INSTALL_FAILED_NO_MATCHING_ABIS on the Watch 9 (watch can't run that CPU build; not

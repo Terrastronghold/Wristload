@@ -347,6 +347,7 @@ object FaceMaker {
             ZipOutputStream(unsigned.outputStream().buffered()).use { zout ->
                 for (e in zin.entries()) {
                     if (e.name.startsWith("META-INF/")) continue // old signature
+                    if (e.name.endsWith(".dex")) continue          // watch faces must not contain code
                     val data = when (e.name) {
                         XML_ENTRY -> patchedXml
                         in replace.keys -> replace[e.name]!!
