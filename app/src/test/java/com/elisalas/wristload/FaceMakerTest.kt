@@ -92,6 +92,62 @@ class FaceMakerTest {
         }
     }
 
+    /** Faces are laid out at the watch's own resolution so nothing is stretched (blurry). */
+    @Test
+    fun scaledFacesStayValidAtWatchResolutions() {
+        val xml = File("../watchface/src/my/res/raw/watchface.xml").readText()
+        val bg = FaceMaker.cropSquare(samplePhoto(), CropState())
+        val out = File("/tmp/shots/scaled").apply { mkdirs() }
+        for (px in listOf(396, 438, 450, 480, 512)) {
+            val spec = FaceSpec(slot = 1, show = FaceParts.ALL.toSet(), size = "l", font = "bold")
+            val scaled = FaceMaker.scaleXml(FaceMaker.patchXml(xml, FaceMaker.themeFor(spec, bg), spec), px)
+            assertTrue(scaled.contains("""<WatchFace width="$px" height="$px""""))
+            File(out, "face-$px.xml").writeText(scaled)
+        }
+        val s480 = File(out, "face-480.xml").readText()
+        assertTrue("clock font scaled", s480.contains("size=\"${Math.round(FaceStyle.timeSize("l", "bold") * 480 / 450.0)}\""))
+        assertTrue("angles untouched", s480.contains("""startAngle="200""""))
+        assertTrue("alpha untouched", s480.contains("""value="140""""))
+    }
+
+    @Test
+    fun builtFaceUsesTheWatchResolution() {
+        val spec = FaceSpec(slot = 1)
+        val photo = samplePhoto()
+        val apk = FaceMaker.build(app, spec, photo, FaceMaker.themeFor(spec, FaceMaker.cropSquare(photo, spec.crop)), 480)
+        ZipFile(apk).use { z ->
+            val bg = android.graphics.BitmapFactory.decodeStream(z.getInputStream(z.getEntry("res/drawable-nodpi-v4/user_bg.png")))
+            assertEquals(480, bg.width)
+            val xml = z.getInputStream(z.getEntry("res/raw/watchface.xml")).readBytes().toString(Charsets.UTF_8)
+            assertTrue(xml.contains("""<WatchFace width="480" height="480""""))
+        }
+    }
+
+    @Test
+    fun everyPictureGetsItsOwnThemes() {
+        val themes = FaceMaker.themesFrom(FaceMaker.cropSquare(samplePhoto(), CropState()))
+        assertEquals(listOf("p0", "p1", "p2", "p3", "p4", "clean"), themes.map { it.id })
+        assertTrue("distinct looks", themes.map { it.theme.accent }.toSet().size >= 5)
+        // Every theme keeps the clock readable on a dark shade
+        for (t in themes) assertTrue(t.name, androidx.core.graphics.ColorUtils.calculateContrast(t.theme.time or 0xFF000000.toInt(), Color.rgb(30, 30, 30)) > 4.5)
+    }
+
+    /** Contact sheet of the biggest text in every font and position, for checking nothing collides. */
+    @Test
+    fun previewSheet() {
+        val bg = FaceMaker.cropSquare(samplePhoto(), CropState())
+        val sheet = Bitmap.createBitmap(3 * 460, 2 * 460, Bitmap.Config.ARGB_8888)
+        val c = Canvas(sheet); c.drawColor(Color.WHITE)
+        listOf("top", "bottom").forEachIndexed { row, layout ->
+            listOf("modern", "classic", "bold").forEachIndexed { col, font ->
+                val spec = FaceSpec(1, layout = layout, font = font, size = "l", show = FaceParts.ALL.toSet())
+                val img = FaceMaker.preview(app, bg, FaceMaker.themeFor(spec, bg), spec, java.util.Date(0, 0, 1, 10, 58))
+                c.drawBitmap(img, col * 460f + 5, row * 460f + 5, null)
+            }
+        }
+        File("/tmp/shots/preview_sheet.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     @Test
     fun specSurvivesSaving() {
         val spec = FaceSpec(3, CropState(0.3f, 0.6f, 2.5f), "jade", "top", setOf(FaceParts.STEPS))
@@ -115,7 +171,7 @@ class FaceMakerTest {
             File("/tmp/shots/my-face-test.xml").writeText(xml)
             // Phone battery + steps were switched off; heart rate is centered on its own
             assertTrue(!xml.contains("OPT:phone") && !xml.contains("OPT:steps") && xml.contains("OPT:heart"))
-            assertTrue(Regex("""<ComplicationSlot slotId="1"[^>]*? x="178"""").containsMatchIn(xml))
+            assertTrue(Regex("""<ComplicationSlot slotId="1"[^>]*? x="170"""").containsMatchIn(xml))
         }
         val meta = ApkInfo.parse(app, apk, null)!!
         assertEquals(FaceMaker.packageOf(2), meta.pkg)

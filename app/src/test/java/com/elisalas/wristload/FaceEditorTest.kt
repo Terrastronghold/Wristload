@@ -78,4 +78,24 @@ class FaceEditorTest {
         assertEquals(1.8f, crop.crop.zoom, 0.01f)
         c.pause().stop().destroy()
     }
+
+    @Test
+    fun designItForMeAndMoreOptions() {
+        val c = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val act = c.get()
+        ShadowDialog.getLatestDialog()?.dismiss()
+        val open = MainActivity::class.java.getDeclaredMethod("openEditor", Int::class.javaPrimitiveType, Bitmap::class.java, FaceSpec::class.java)
+            .apply { isAccessible = true }
+        open.invoke(act, 1, photo(), FaceSpec(1, size = "s")); settle()
+        act.findViewById<View>(R.id.editorAuto).performClick()
+        repeat(60) { if (act.findViewById<android.widget.Button>(R.id.editorAuto).text != "Try another design") settle() }
+        assertEquals("Try another design", act.findViewById<android.widget.Button>(R.id.editorAuto).text.toString())
+        assertTrue("auto picks big text", act.findViewById<com.google.android.material.button.MaterialButtonToggleGroup>(R.id.sizeToggle).checkedButtonId == R.id.sizeL)
+        assertEquals(6, act.findViewById<android.widget.LinearLayout>(R.id.themeRow).childCount)
+        shoot(act, "face_editor_auto")
+        act.findViewById<View>(R.id.editorMoreBtn).performClick(); settle()
+        assertEquals(View.VISIBLE, act.findViewById<View>(R.id.editorMore).visibility)
+        shoot(act, "face_editor_more")
+        c.pause().stop().destroy()
+    }
 }

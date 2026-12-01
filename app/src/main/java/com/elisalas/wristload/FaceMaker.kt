@@ -64,25 +64,29 @@ object FaceParts {
     val DEFAULT = setOf(DATE, WATCH, PHONE)
 }
 
-/** What the user chose in the face maker. */
 /** Lookups for the style options (watch-face font resource, sizes, shade strength, ring width). */
 object FaceStyle {
+    // Size tokens in the template (watchface/tools/gen_watchface.py) that get swapped for the chosen size.
+    const val TPL_TIME = 111; const val TPL_DATE = 23; const val TPL_LABEL = 19
+
     fun fontRes(font: String) = when (font) { "classic" -> "dmserif"; "bold" -> "bebas"; else -> "poppins_semibold" }
     fun appFont(font: String) = when (font) { "classic" -> R.font.dmserif; "bold" -> R.font.bebas; else -> R.font.poppins_semibold }
     /** Clock size; Bebas is a tall, narrow font, so it's drawn larger to match. */
     fun timeSize(size: String, font: String): Int {
-        val base = when (size) { "s" -> 82; "l" -> 112; else -> 98 }
-        return if (font == "bold") (base * 1.22f).toInt() else base
+        val base = when (size) { "s" -> 96; "l" -> 128; else -> 112 }
+        return if (font == "bold") (base * 1.12f).toInt() else base
     }
-    fun dateSize(size: String) = when (size) { "s" -> 18; "l" -> 23; else -> 20 }
+    fun dateSize(size: String) = when (size) { "s" -> 21; "l" -> 27; else -> 24 }
+    fun labelSize(size: String) = when (size) { "s" -> 18; "l" -> 22; else -> 20 }
     fun shadeAlpha(shade: String) = when (shade) { "none" -> 0x00; "strong" -> 0xD9; else -> 0xA6 }
     fun ringWidth(rings: String) = if (rings == "bold") 9 else 5
 }
 
+/** What the user chose in the face maker. */
 data class FaceSpec(
     val slot: Int,                  // 1..3 → "My Face <slot>"
     val crop: CropState = CropState(),
-    val themeId: String = "photo",  // photo | jade | clean
+    val themeId: String = "p0",     // p0..p4 = themes made from the picture, clean; (old: photo, jade)
     val layout: String = "bottom",  // bottom | top
     val show: Set<String> = FaceParts.DEFAULT,
     val font: String = "modern",    // modern | classic | bold
@@ -167,12 +171,12 @@ object FaceMaker {
         } else raw
     }
 
-    /** The square of the picture shown in the circle for [crop], scaled to the watch's 450px. */
-    fun cropSquare(src: Bitmap, crop: CropState): Bitmap {
+    /** The square of the picture shown in the circle for [crop], at [size] pixels (the watch's own resolution). */
+    fun cropSquare(src: Bitmap, crop: CropState, size: Int = SIZE): Bitmap {
         val r = cropRect(src.width, src.height, crop)
-        val out = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         Canvas(out).drawBitmap(src, android.graphics.Rect(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt()),
-            RectF(0f, 0f, SIZE.toFloat(), SIZE.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+            RectF(0f, 0f, size.toFloat(), size.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
         return out
     }
 
@@ -214,10 +218,41 @@ object FaceMaker {
         return FaceTheme(time, accent, phone, label, track)
     }
 
-    fun themeFor(spec: FaceSpec, bmp: Bitmap) = when (spec.themeId) {
+    fun themeFor(spec: FaceSpec, bmp: Bitmap): FaceTheme = when (spec.themeId) {
         "jade" -> FaceTheme.JADE
         "clean" -> FaceTheme.CLEAN
+        "p1", "p2", "p3", "p4" -> themesFrom(bmp).firstOrNull { it.id == spec.themeId }?.theme ?: themeFrom(bmp)
         else -> spec.accent?.let { themeFromAccent(it, bmp) } ?: themeFrom(bmp)
+    }
+
+    data class NamedTheme(val id: String, val name: String, val theme: FaceTheme)
+
+    /** Five color themes made from the picture (plus Clean white), so every picture gets its own looks. */
+    fun themesFrom(bmp: Bitmap): List<NamedTheme> {
+        val p = Palette.from(bmp).maximumColorCount(24).generate()
+        val vivid = themeFrom(bmp)
+        val vh = FloatArray(3).also { ColorUtils.colorToHSL(vivid.accent, it) }[0]
+        fun hueOf(sw: Palette.Swatch?) = sw?.hsl?.get(0)
+        fun track(h: Float, s: Float, l: Float, a: Int) = ColorUtils.setAlphaComponent(hsl(h, s, l), a)
+
+        // Soft: pastel, low-saturation version of the picture's gentle colors
+        val sh = hueOf(p.lightMutedSwatch) ?: hueOf(p.mutedSwatch) ?: vh
+        val soft = FaceTheme(hsl(sh, 0.25f, 0.97f), hsl(sh, 0.45f, 0.80f), hsl((sh + 40f) % 360f, 0.40f, 0.78f), hsl(sh, 0.15f, 0.92f), track(sh, 0.3f, 0.6f, 0x44))
+        // Bold: saturated accent, the clock itself tinted, complementary phone ring
+        val bh = hueOf(p.vibrantSwatch) ?: hueOf(p.darkVibrantSwatch) ?: vh
+        val bold = FaceTheme(hsl(bh, 0.85f, 0.86f), hsl(bh, 0.95f, 0.60f), hsl((bh + 180f) % 360f, 0.85f, 0.62f), hsl(bh, 0.45f, 0.90f), track(bh, 0.7f, 0.4f, 0x66))
+        // Duo: the picture's two biggest colors, one for each ring
+        val big = p.swatches.sortedByDescending { it.population }
+        val d1 = big.firstOrNull()?.hsl?.get(0) ?: vh
+        val d2 = big.firstOrNull { hueGap(it.hsl[0], d1) > 45f }?.hsl?.get(0) ?: ((d1 + 120f) % 360f)
+        val duo = FaceTheme(hsl(d1, 0.20f, 0.97f), hsl(d1, 0.70f, 0.66f), hsl(d2, 0.70f, 0.64f), hsl(d2, 0.25f, 0.90f), track(d1, 0.5f, 0.45f, 0x55))
+        // Night: deeper, calmer colors for darker pictures
+        val nh = hueOf(p.darkVibrantSwatch) ?: hueOf(p.darkMutedSwatch) ?: vh
+        val night = FaceTheme(hsl(nh, 0.30f, 0.90f), hsl(nh, 0.65f, 0.56f), hsl((nh + 30f) % 360f, 0.55f, 0.52f), hsl(nh, 0.18f, 0.82f), track(nh, 0.45f, 0.30f, 0x77))
+        return listOf(
+            NamedTheme("p0", "Vivid", vivid), NamedTheme("p1", "Soft", soft), NamedTheme("p2", "Bold", bold),
+            NamedTheme("p3", "Duo", duo), NamedTheme("p4", "Night", night), NamedTheme("clean", "White", FaceTheme.CLEAN),
+        )
     }
 
     /** A theme built around a color the user tapped. */
@@ -256,24 +291,29 @@ object FaceMaker {
 
     // ---------- Preview (also used as the watch's face-picker thumbnail) ----------
 
-    fun preview(ctx: Context, bg: Bitmap, theme: FaceTheme, spec: FaceSpec, now: Date = Date()): Bitmap {
-        val s = SIZE.toFloat()
-        val out = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+    fun preview(ctx: Context, bg: Bitmap, theme: FaceTheme, spec: FaceSpec, now: Date = Date(), px: Int = SIZE): Bitmap {
+        val s = px.toFloat()
+        val out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
         c.clipPath(Path().apply { addCircle(s / 2, s / 2, s / 2, Path.Direction.CW) })
         c.drawBitmap(bg, null, RectF(0f, 0f, s, s), Paint(Paint.FILTER_BITMAP_FLAG))
-        c.drawBitmap(chrome(ctx, theme, spec, now), 0f, 0f, null)
+        c.drawBitmap(chrome(ctx, theme, spec, now, px), 0f, 0f, null)
         return out
     }
 
-    /** Everything drawn over the picture (shade, rings, time, labels) on a transparent 450px square. */
-    fun chrome(ctx: Context, theme: FaceTheme, spec: FaceSpec, now: Date = Date()): Bitmap {
+    /**
+     * Everything drawn over the picture (shade, rings, time, labels) on a transparent square of [px] pixels.
+     * Laid out in the watch face's 450-unit space (same numbers as the template) and drawn at full resolution,
+     * so the phone preview is as sharp as the watch.
+     */
+    fun chrome(ctx: Context, theme: FaceTheme, spec: FaceSpec, now: Date = Date(), px: Int = SIZE): Bitmap {
         val layout = spec.layout; val show = spec.show
-        val s = SIZE.toFloat()
-        val out = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+        val out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
+        c.scale(px / SIZE.toFloat(), px / SIZE.toFloat())
+        val s = SIZE.toFloat()
         c.clipPath(Path().apply { addCircle(s / 2, s / 2, s / 2, Path.Direction.CW) })
-        val (y0, h) = if (layout == "top") 0f to 250f else 200f to 250f
+        val (y0, h) = if (layout == "top") 0f to 270f else 180f to 270f
         c.drawRect(0f, y0, s, y0 + h, Paint().apply {
             val shadeColor = FaceStyle.shadeAlpha(spec.shade) shl 24
             shader = if (layout == "top") LinearGradient(0f, y0 + h, 0f, y0, 0, shadeColor, Shader.TileMode.CLAMP)
@@ -283,39 +323,39 @@ object FaceMaker {
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = FaceStyle.ringWidth(spec.rings).toFloat(); strokeCap = Paint.Cap.ROUND; this.color = color }
             c.drawArc(RectF(12f, 12f, s - 12f, s - 12f), start - 90f, sweep, false, p)
         }
-        val semi = ResourcesCompat.getFont(ctx, FaceStyle.appFont(spec.font))
-        val med = ResourcesCompat.getFont(ctx, R.font.poppins_medium)
+        val clockFont = ResourcesCompat.getFont(ctx, FaceStyle.appFont(spec.font))
+        val textFont = ResourcesCompat.getFont(ctx, R.font.poppins_semibold)
         val cal = Calendar.getInstance().apply { time = now }
         val is24 = android.text.format.DateFormat.is24HourFormat(ctx)
         val hour = cal.get(if (is24) Calendar.HOUR_OF_DAY else Calendar.HOUR).let { if (!is24 && it == 0) 12 else it }
-        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = semi; textSize = FaceStyle.timeSize(spec.size, spec.font).toFloat(); color = theme.time; textAlign = Paint.Align.CENTER }
-        val dp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = med; textSize = FaceStyle.dateSize(spec.size).toFloat(); color = theme.accent; textAlign = Paint.Align.CENTER }
-        val (timeY, dateY) = if (layout == "top") 78f to 48f else 262f to 372f
-        c.drawText("%02d:%02d".format(hour, cal.get(Calendar.MINUTE)), s / 2, timeY + 56f - (tp.descent() + tp.ascent()) / 2, tp)
+        fun text(t: String, x: Float, centerY: Float, p: Paint) = c.drawText(t, x, centerY - (p.descent() + p.ascent()) / 2, p)
+        val tp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { typeface = clockFont; textSize = FaceStyle.timeSize(spec.size, spec.font).toFloat(); color = theme.time; textAlign = Paint.Align.CENTER }
+        val dp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { typeface = textFont; textSize = FaceStyle.dateSize(spec.size).toFloat(); color = theme.accent; textAlign = Paint.Align.CENTER }
+        val (timeY, dateY) = if (layout == "top") 153f to 56f else 315f to 392f
+        text("%02d:%02d".format(hour, cal.get(Calendar.MINUTE)), s / 2, timeY, tp)
         if (FaceParts.DATE in show) {
-            val dateText = String.format(Locale.US, "%ta · %tb %d", cal, cal, cal.get(Calendar.DAY_OF_MONTH)).uppercase(Locale.US)
-            c.drawText(dateText, s / 2, dateY + 16f - (dp.descent() + dp.ascent()) / 2, dp)
+            text(String.format(Locale.US, "%ta · %tb %d", cal, cal, cal.get(Calendar.DAY_OF_MONTH)).uppercase(Locale.US), s / 2, dateY, dp)
         }
-        val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = med; textSize = 16f; color = theme.label }
-        val tint = Paint().apply { colorFilter = PorterDuffColorFilter(theme.label, PorterDuff.Mode.SRC_IN) }
-        fun icon(res: Int, l: Float, t: Float, size: Float = 18f) =
+        val lp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { typeface = textFont; textSize = FaceStyle.labelSize(spec.size).toFloat(); color = theme.label }
+        val tint = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = PorterDuffColorFilter(theme.label, PorterDuff.Mode.SRC_IN) }
+        fun icon(res: Int, l: Float, t: Float, size: Float = 22f) =
             BitmapFactory.decodeResource(ctx.resources, res)?.let { c.drawBitmap(it, null, RectF(l, t, l + size, t + size), tint) }
         if (FaceParts.WATCH in show) {
             ring(200f, 140f, theme.track); ring(200f, 140f * 0.82f, theme.accent)
-            icon(R.drawable.face_ic_watch, 32f, 192f); lp.textAlign = Paint.Align.LEFT; c.drawText("82%", 32f, 228f, lp)
+            icon(R.drawable.face_ic_watch, 30f, 208f); lp.textAlign = Paint.Align.LEFT; text("82%", 30f, 247f, lp)
         }
         if (FaceParts.PHONE in show) {
             ring(20f, 140f, theme.track); ring(160f, -140f * 0.64f, theme.phone)
-            icon(R.drawable.face_ic_phone, 400f, 192f); lp.textAlign = Paint.Align.RIGHT; c.drawText("64%", 418f, 228f, lp)
+            icon(R.drawable.face_ic_phone, 398f, 208f); lp.textAlign = Paint.Align.RIGHT; text("64%", 420f, 247f, lp)
         }
         // Heart rate / steps chips in the middle band
         val extras = listOf(FaceParts.HEART to (R.drawable.face_ic_heart to "72"), FaceParts.STEPS to (R.drawable.face_ic_steps to "5,280"))
             .filter { it.first in show }
         val xs = extraPositions(extras.map { it.first })
-        lp.textAlign = Paint.Align.LEFT; lp.textSize = 17f
+        lp.textAlign = Paint.Align.LEFT
         extras.forEachIndexed { i, (_, v) ->
             val x = xs[i].toFloat()
-            icon(v.first, x, 212f); c.drawText(v.second, x + 22f, 228f, lp)
+            icon(v.first, x, 228f); text(v.second, x + 27f, 239f, lp)
         }
         return out
     }
@@ -323,14 +363,18 @@ object FaceMaker {
     /** Left edges of the heart/steps chips: centered when only one is shown. */
     fun extraPositions(on: List<String>): List<Int> = when (on.size) {
         0 -> emptyList()
-        1 -> listOf(178)
-        else -> listOf(128, 228)
+        1 -> listOf(170)
+        else -> listOf(110, 230)
     }
 
     // ---------- Building the watch face ----------
 
-    /** Template + picture + colors → a signed watch face APK, ready to install on the watch. */
-    fun build(ctx: Context, spec: FaceSpec, bg: Bitmap, theme: FaceTheme): File {
+    /**
+     * Template + picture + colors → a signed watch face APK, ready to install on the watch.
+     * [px] is the watch screen's width in pixels: the face is laid out at exactly that size so nothing is stretched.
+     */
+    fun build(ctx: Context, spec: FaceSpec, src: Bitmap, theme: FaceTheme, px: Int = SIZE): File {
+        val bg = cropSquare(src, spec.crop, px)
         val dir = File(ctx.cacheDir, "faces").apply { mkdirs() }
         val template = File(dir, "template-${spec.slot}.apk")
         ctx.assets.open(templateAsset(spec.slot)).use { i -> template.outputStream().use { i.copyTo(it) } }
@@ -338,12 +382,12 @@ object FaceMaker {
         val signed = File(dir, "my-face-${spec.slot}.apk")
         val replace = mapOf(
             BG_ENTRY to png(bg),
-            PREVIEW_ENTRY to png(preview(ctx, bg, theme, spec)),
+            PREVIEW_ENTRY to png(preview(ctx, cropSquare(src, spec.crop), theme, spec)),
             XML_ENTRY to null, // patched below
         )
         ZipFile(template).use { zin ->
             val xml = zin.getInputStream(zin.getEntry(XML_ENTRY)).use { it.readBytes().toString(Charsets.UTF_8) }
-            val patchedXml = patchXml(xml, theme, spec).toByteArray(Charsets.UTF_8)
+            val patchedXml = scaleXml(patchXml(xml, theme, spec), px).toByteArray(Charsets.UTF_8)
             ZipOutputStream(unsigned.outputStream().buffered()).use { zout ->
                 for (e in zin.entries()) {
                     if (e.name.startsWith("META-INF/")) continue // old signature
@@ -371,13 +415,15 @@ object FaceMaker {
     /** Sets the "From your photo" colors and the starting theme / time position. */
     fun patchXml(xml: String, theme: FaceTheme, spec: FaceSpec): String {
         var out = xml.replace(Regex("""(<ColorOption id="photo"[^>]*colors=")[^"]*(")""")) { it.groupValues[1] + theme.toWff() + it.groupValues[2] }
-        out = out.replace(Regex("""(<ColorConfiguration id="theme"[^>]*defaultValue=")[^"]*(")""")) { it.groupValues[1] + spec.themeId + it.groupValues[2] }
+        val option = when (spec.themeId) { "clean" -> "clean"; "jade" -> "jade"; else -> "photo" }
+        out = out.replace(Regex("""(<ColorConfiguration id="theme"[^>]*defaultValue=")[^"]*(")""")) { it.groupValues[1] + option + it.groupValues[2] }
         out = out.replace(Regex("""(<ListConfiguration id="layout" displayName[^>]*defaultValue=")[^"]*(")""")) { it.groupValues[1] + spec.layout + it.groupValues[2] }
         // Style: clock font + size, date size, shade strength, ring width
-        out = out.replace(Regex("""(<TimeText[^>]*>\s*<Font family=")[^"]*(" size=")98(")""")) {
+        out = out.replace(Regex("""(<TimeText[^>]*>\s*<Font family=")[^"]*(" size=")${FaceStyle.TPL_TIME}(")""")) {
             it.groupValues[1] + FaceStyle.fontRes(spec.font) + it.groupValues[2] + FaceStyle.timeSize(spec.size, spec.font) + it.groupValues[3]
         }
-        out = out.replace("""size="20"""", """size="${FaceStyle.dateSize(spec.size)}"""")
+        out = out.replace("""size="${FaceStyle.TPL_DATE}"""", """size="${FaceStyle.dateSize(spec.size)}"""")
+        out = out.replace("""size="${FaceStyle.TPL_LABEL}"""", """size="${FaceStyle.labelSize(spec.size)}"""")
         out = out.replace("#A6000000", "#%02X000000".format(FaceStyle.shadeAlpha(spec.shade)))
         out = out.replace("""thickness="5"""", """thickness="${FaceStyle.ringWidth(spec.rings)}"""")
         // Remove the parts that are switched off
@@ -390,6 +436,15 @@ object FaceMaker {
             out = out.replace(Regex("""(<ComplicationSlot slotId="${on[i].second}"[^>]*? x=")\d+(")""")) { it.groupValues[1] + x + it.groupValues[2] }
         }
         return out
+    }
+
+    private val GEOMETRY = Regex("""(\s(?:x|y|width|height|centerX|centerY|startX|startY|endX|endY|size|thickness)=")(-?\d+(?:\.\d+)?)(")""")
+
+    /** Re-lays the 450-unit face out at [px] pixels (the watch's real screen), so the watch draws it 1:1. */
+    fun scaleXml(xml: String, px: Int): String {
+        if (px == SIZE) return xml
+        val f = px / SIZE.toDouble()
+        return GEOMETRY.replace(xml) { m -> m.groupValues[1] + Math.round(m.groupValues[2].toDouble() * f) + m.groupValues[3] }
     }
 
     private fun png(b: Bitmap) = ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()

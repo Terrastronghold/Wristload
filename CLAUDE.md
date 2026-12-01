@@ -81,6 +81,13 @@ can't launch apps on Galaxy Watch — use Home-key double press or the tile. On 
 - 1.1.1: first build that reads the `updates` branch (Eli installed it by hand).
 - 1.2.0: split-APK bundles (.apkm/.xapk/.apks) — added so Eli can try the official Claude phone app on his Galaxy Watch 9.
 - 1.3.0: PC Stream — watch app (Home double-press / tile) that makes the phone open Artemis into the PC stream.
+- 1.12.0: faces built at the watch's real resolution (`wm size` → prefs watchPx; `FaceMaker.scaleXml` scales geometry
+  attrs, user_bg at px) + phone preview drawn at view px — fixes blurry text. Bigger text everywhere (template size tokens
+  111/23/19 → FaceStyle time 96/112/128, Tall ×1.12, date 21/24/27, labels 18/20/22; semibold labels; new layout in
+  gen_watchface.py). `FaceMaker.themesFrom` = Vivid/Soft/Bold/Duo/Night/White per picture (themeId p0..p4/clean; old
+  "photo"→p0). `FaceDesigner` ("Design it for me", auto on new picture; repeat taps cycle themes/fonts): saliency crop,
+  time over calmer half, shade/theme by contrast behind text. Editor: auto button, theme circles, essentials + "More
+  options". Check /tmp/shots/preview_sheet.png after layout changes.
 - 1.11.3: Eli's watch hopped between two home networks (192.168.68.x mesh vs 10.0.0.x router) → no connection.
   `WatchFinder.differentNetwork()` compares the watch's announced IP with the phone's and says so; each connect round
   and failure is logged in the Report.

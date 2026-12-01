@@ -24,23 +24,23 @@
     <ListConfiguration id="layout">
       <ListOption id="bottom">
         <Group x="0" y="0" width="450" height="450" name="bottomLayout">
-          <PartDraw x="0" y="200" width="450" height="250" name="scrim">
-            <Rectangle x="0" y="0" width="450" height="250">
+          <PartDraw x="0" y="180" width="450" height="270" name="scrim">
+            <Rectangle x="0" y="0" width="450" height="270">
               <Fill color="#FFFFFFFF">
-                <LinearGradient startX="225" startY="0" endX="225" endY="250" colors="#00000000 #A6000000" positions="0 1"/>
+                <LinearGradient startX="225" startY="0" endX="225" endY="270" colors="#00000000 #A6000000" positions="0 1"/>
               </Fill>
             </Rectangle>
             <Variant mode="AMBIENT" target="alpha" value="0"/>
           </PartDraw>
-          <DigitalClock x="0" y="262" width="450" height="112">
-            <TimeText x="0" y="0" width="450" height="112" format="hh:mm" hourFormat="SYNC_TO_DEVICE" align="CENTER">
-              <Font family="poppins_semibold" size="98" color="[CONFIGURATION.theme.0]"/>
+          <DigitalClock x="0" y="230" width="450" height="170">
+            <TimeText x="0" y="0" width="450" height="170" format="hh:mm" hourFormat="SYNC_TO_DEVICE" align="CENTER">
+              <Font family="poppins_semibold" size="111" color="[CONFIGURATION.theme.0]"/>
             </TimeText>
           </DigitalClock>
 <!--OPT:date-->
-          <PartText x="75" y="372" width="300" height="32" name="date">
+          <PartText x="60" y="372" width="330" height="40" name="date">
             <Text align="CENTER">
-              <Font family="poppins_medium" size="20" color="[CONFIGURATION.theme.1]">
+              <Font family="poppins_semibold" size="23" color="[CONFIGURATION.theme.1]">
                 <Upper><Template>%s · %s %d<Parameter expression="[DAY_OF_WEEK_S]"/><Parameter expression="[MONTH_S]"/><Parameter expression="[DAY]"/></Template></Upper>
               </Font>
             </Text>
@@ -50,26 +50,26 @@
       </ListOption>
       <ListOption id="top">
         <Group x="0" y="0" width="450" height="450" name="topLayout">
-          <PartDraw x="0" y="0" width="450" height="250" name="scrim">
-            <Rectangle x="0" y="0" width="450" height="250">
+          <PartDraw x="0" y="0" width="450" height="270" name="scrim">
+            <Rectangle x="0" y="0" width="450" height="270">
               <Fill color="#FFFFFFFF">
-                <LinearGradient startX="225" startY="250" endX="225" endY="0" colors="#00000000 #A6000000" positions="0 1"/>
+                <LinearGradient startX="225" startY="270" endX="225" endY="0" colors="#00000000 #A6000000" positions="0 1"/>
               </Fill>
             </Rectangle>
             <Variant mode="AMBIENT" target="alpha" value="0"/>
           </PartDraw>
 <!--OPT:date-->
-          <PartText x="75" y="48" width="300" height="32" name="date">
+          <PartText x="60" y="36" width="330" height="40" name="date">
             <Text align="CENTER">
-              <Font family="poppins_medium" size="20" color="[CONFIGURATION.theme.1]">
+              <Font family="poppins_semibold" size="23" color="[CONFIGURATION.theme.1]">
                 <Upper><Template>%s · %s %d<Parameter expression="[DAY_OF_WEEK_S]"/><Parameter expression="[MONTH_S]"/><Parameter expression="[DAY]"/></Template></Upper>
               </Font>
             </Text>
           </PartText>
 <!--/OPT:date-->
-          <DigitalClock x="0" y="78" width="450" height="112">
-            <TimeText x="0" y="0" width="450" height="112" format="hh:mm" hourFormat="SYNC_TO_DEVICE" align="CENTER">
-              <Font family="poppins_semibold" size="98" color="[CONFIGURATION.theme.0]"/>
+          <DigitalClock x="0" y="68" width="450" height="170">
+            <TimeText x="0" y="0" width="450" height="170" format="hh:mm" hourFormat="SYNC_TO_DEVICE" align="CENTER">
+              <Font family="poppins_semibold" size="111" color="[CONFIGURATION.theme.0]"/>
             </TimeText>
           </DigitalClock>
         </Group>
@@ -88,12 +88,12 @@
       <Variant mode="AMBIENT" target="alpha" value="140"/>
     </PartDraw>
     <Group x="0" y="0" width="450" height="450" name="watchLabel">
-          <PartImage x="32" y="192" width="18" height="18" name="ic_watch" tintColor="[CONFIGURATION.theme.3]">
+          <PartImage x="30" y="208" width="22" height="22" name="ic_watch" tintColor="[CONFIGURATION.theme.3]">
             <Image resource="ic_watch"/>
           </PartImage>
-          <PartText x="32" y="212" width="80" height="26" name="ic_watch_pct">
+          <PartText x="30" y="232" width="90" height="30" name="ic_watch_pct">
             <Text align="START">
-              <Font family="poppins_medium" size="16" color="[CONFIGURATION.theme.3]"><Template>%d%%<Parameter expression="[BATTERY_PERCENT]"/></Template></Font>
+              <Font family="poppins_semibold" size="19" color="[CONFIGURATION.theme.3]"><Template>%d%%<Parameter expression="[BATTERY_PERCENT]"/></Template></Font>
             </Text>
           </PartText>
     </Group>
@@ -105,7 +105,7 @@
       <DefaultProviderPolicy defaultSystemProvider="EMPTY" defaultSystemProviderType="RANGED_VALUE"
           primaryProvider="com.elisalas.wristload/com.elisalas.wristload.wear.PhoneBatteryComplicationService"
           primaryProviderType="RANGED_VALUE"/>
-      <BoundingBox x="113" y="180" width="100" height="70"/>
+      <BoundingBox x="105" y="196" width="100" height="76"/>
       <Complication type="RANGED_VALUE">
         <PartDraw x="0" y="0" width="225" height="450" name="phoneRing">
             <Arc centerX="0" centerY="225" width="426" height="426" startAngle="160" endAngle="20" direction="COUNTER_CLOCKWISE">
@@ -118,24 +118,24 @@
           <Variant mode="AMBIENT" target="alpha" value="140"/>
         </PartDraw>
         <Group x="0" y="0" width="225" height="450" name="phoneLabel">
-          <PartImage x="175" y="192" width="18" height="18" name="ic_phone" tintColor="[CONFIGURATION.theme.3]">
+          <PartImage x="173" y="208" width="22" height="22" name="ic_phone" tintColor="[CONFIGURATION.theme.3]">
             <Image resource="ic_phone"/>
           </PartImage>
-          <PartText x="113" y="212" width="80" height="26" name="ic_phone_pct">
+          <PartText x="105" y="232" width="90" height="30" name="ic_phone_pct">
             <Text align="END">
-              <Font family="poppins_medium" size="16" color="[CONFIGURATION.theme.3]"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
+              <Font family="poppins_semibold" size="19" color="[CONFIGURATION.theme.3]"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
             </Text>
           </PartText>
         </Group>
       </Complication>
       <Complication type="SHORT_TEXT">
         <Group x="0" y="0" width="225" height="450" name="phoneText">
-          <PartImage x="175" y="192" width="18" height="18" name="ic_phone" tintColor="[CONFIGURATION.theme.3]">
+          <PartImage x="173" y="208" width="22" height="22" name="ic_phone" tintColor="[CONFIGURATION.theme.3]">
             <Image resource="ic_phone"/>
           </PartImage>
-          <PartText x="113" y="212" width="80" height="26" name="ic_phone_pct">
+          <PartText x="105" y="232" width="90" height="30" name="ic_phone_pct">
             <Text align="END">
-              <Font family="poppins_medium" size="16" color="[CONFIGURATION.theme.3]"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
+              <Font family="poppins_semibold" size="19" color="[CONFIGURATION.theme.3]"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
             </Text>
           </PartText>
         </Group>
@@ -144,30 +144,30 @@
 <!--/OPT:phone-->
 
 <!--OPT:heart-->
-    <ComplicationSlot slotId="1" displayName="@string/slot_extra1" x="128" y="206" width="94" height="30"
+    <ComplicationSlot slotId="1" displayName="@string/slot_extra1" x="110" y="222" width="110" height="34"
         supportedTypes="SHORT_TEXT RANGED_VALUE" isCustomizable="TRUE">
       <DefaultProviderPolicy defaultSystemProvider="HEART_RATE" defaultSystemProviderType="SHORT_TEXT"/>
-      <BoundingBox x="0" y="0" width="94" height="30"/>
+      <BoundingBox x="0" y="0" width="110" height="34"/>
       <Complication type="SHORT_TEXT">
-          <Group x="0" y="0" width="94" height="30" name="chip">
-            <PartImage x="0" y="6" width="18" height="18" name="chipIcon" tintColor="[CONFIGURATION.theme.3]">
+          <Group x="0" y="0" width="110" height="34" name="chip">
+            <PartImage x="0" y="6" width="22" height="22" name="chipIcon" tintColor="[CONFIGURATION.theme.3]">
               <Image resource="ic_heart"/>
             </PartImage>
-            <PartText x="22" y="0" width="72" height="30" name="chipText">
+            <PartText x="27" y="0" width="83" height="34" name="chipText">
               <Text align="START">
-                <Font family="poppins_medium" size="17" color="[CONFIGURATION.theme.3]"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
+                <Font family="poppins_semibold" size="19" color="[CONFIGURATION.theme.3]"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
               </Text>
             </PartText>
           </Group>
       </Complication>
       <Complication type="RANGED_VALUE">
-          <Group x="0" y="0" width="94" height="30" name="chip">
-            <PartImage x="0" y="6" width="18" height="18" name="chipIcon" tintColor="[CONFIGURATION.theme.3]">
+          <Group x="0" y="0" width="110" height="34" name="chip">
+            <PartImage x="0" y="6" width="22" height="22" name="chipIcon" tintColor="[CONFIGURATION.theme.3]">
               <Image resource="ic_heart"/>
             </PartImage>
-            <PartText x="22" y="0" width="72" height="30" name="chipText">
+            <PartText x="27" y="0" width="83" height="34" name="chipText">
               <Text align="START">
-                <Font family="poppins_medium" size="17" color="[CONFIGURATION.theme.3]"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
+                <Font family="poppins_semibold" size="19" color="[CONFIGURATION.theme.3]"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
               </Text>
             </PartText>
           </Group>
@@ -176,30 +176,30 @@
 <!--/OPT:heart-->
 
 <!--OPT:steps-->
-    <ComplicationSlot slotId="2" displayName="@string/slot_extra2" x="228" y="206" width="94" height="30"
+    <ComplicationSlot slotId="2" displayName="@string/slot_extra2" x="230" y="222" width="110" height="34"
         supportedTypes="SHORT_TEXT RANGED_VALUE" isCustomizable="TRUE">
       <DefaultProviderPolicy defaultSystemProvider="STEP_COUNT" defaultSystemProviderType="SHORT_TEXT"/>
-      <BoundingBox x="0" y="0" width="94" height="30"/>
+      <BoundingBox x="0" y="0" width="110" height="34"/>
       <Complication type="SHORT_TEXT">
-          <Group x="0" y="0" width="94" height="30" name="chip">
-            <PartImage x="0" y="6" width="18" height="18" name="chipIcon" tintColor="[CONFIGURATION.theme.3]">
+          <Group x="0" y="0" width="110" height="34" name="chip">
+            <PartImage x="0" y="6" width="22" height="22" name="chipIcon" tintColor="[CONFIGURATION.theme.3]">
               <Image resource="ic_steps"/>
             </PartImage>
-            <PartText x="22" y="0" width="72" height="30" name="chipText">
+            <PartText x="27" y="0" width="83" height="34" name="chipText">
               <Text align="START">
-                <Font family="poppins_medium" size="17" color="[CONFIGURATION.theme.3]"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
+                <Font family="poppins_semibold" size="19" color="[CONFIGURATION.theme.3]"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
               </Text>
             </PartText>
           </Group>
       </Complication>
       <Complication type="RANGED_VALUE">
-          <Group x="0" y="0" width="94" height="30" name="chip">
-            <PartImage x="0" y="6" width="18" height="18" name="chipIcon" tintColor="[CONFIGURATION.theme.3]">
+          <Group x="0" y="0" width="110" height="34" name="chip">
+            <PartImage x="0" y="6" width="22" height="22" name="chipIcon" tintColor="[CONFIGURATION.theme.3]">
               <Image resource="ic_steps"/>
             </PartImage>
-            <PartText x="22" y="0" width="72" height="30" name="chipText">
+            <PartText x="27" y="0" width="83" height="34" name="chipText">
               <Text align="START">
-                <Font family="poppins_medium" size="17" color="[CONFIGURATION.theme.3]"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
+                <Font family="poppins_semibold" size="19" color="[CONFIGURATION.theme.3]"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
               </Text>
             </PartText>
           </Group>

@@ -8,6 +8,7 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.muntashirakon.adb.AdbPairingRequiredException
+import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -127,6 +128,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val messages = _messages.asSharedFlow()
 
     val savedHost: String? get() = prefs.getString("host", null)
+    /** The watch screen's width in pixels (450 until we've seen the watch). */
+    val watchFacePx: Int get() = prefs.getInt("watchPx", FaceMaker.SIZE)
     val isPaired: Boolean get() = prefs.getBoolean("paired", false)
 
     private fun adb() = WatchAdb.get(ctx)
@@ -206,6 +209,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 a.connect(ep.host, ep.port)
                 check(a.isConnected) { "Watch didn't accept the connection" }
                 watchAbis = a.exec("getprop ro.product.cpu.abilist").trim().ifEmpty { null }
+                // Screen size, so watch faces are built at exactly the watch's resolution (sharp, not stretched).
+                runCatching {
+                    Regex("""Physical size:\s*(\d+)x(\d+)""").find(a.exec("wm size"))?.let { m ->
+                        val side = min(m.groupValues[1].toInt(), m.groupValues[2].toInt())
+                        if (side in 300..800) prefs.edit().putInt("watchPx", side).apply()
+                    }
+                }
                 a.exec("getprop ro.product.model").trim().ifEmpty { "Watch" }
             }
         }
