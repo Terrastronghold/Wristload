@@ -75,6 +75,23 @@ class FaceMakerTest {
         assertEquals(custom, FaceSpec.fromJson(custom.toJson()))
     }
 
+    /** The watch refuses a whole face if a slot's fallback/primary type isn't one the slot supports (Eli's Watch 9). */
+    @Test
+    fun everyComplicationDefaultIsASupportedType() {
+        for (flavor in listOf("my", "photo")) {
+            val xml = File("../watchface/src/$flavor/res/raw/watchface.xml").readText()
+            val slots = Regex("""<ComplicationSlot[^>]*supportedTypes="([^"]+)"[\s\S]*?<DefaultProviderPolicy([^>]*)/>""").findAll(xml).toList()
+            assertTrue("$flavor has slots", slots.isNotEmpty())
+            for (m in slots) {
+                val supported = m.groupValues[1].split(' ').toSet()
+                for (attr in listOf("defaultSystemProviderType", "primaryProviderType", "secondaryProviderType")) {
+                    val t = Regex("""$attr="([^"]+)"""").find(m.groupValues[2])?.groupValues?.get(1) ?: continue
+                    assertTrue("$flavor: $attr=$t not in $supported", t in supported)
+                }
+            }
+        }
+    }
+
     @Test
     fun specSurvivesSaving() {
         val spec = FaceSpec(3, CropState(0.3f, 0.6f, 2.5f), "jade", "top", setOf(FaceParts.STEPS))

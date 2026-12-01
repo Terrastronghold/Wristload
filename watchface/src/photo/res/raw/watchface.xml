@@ -102,7 +102,7 @@
 <!--OPT:phone-->
     <ComplicationSlot slotId="0" displayName="@string/slot_phone" x="225" y="0" width="225" height="450"
         supportedTypes="RANGED_VALUE SHORT_TEXT" isCustomizable="TRUE">
-      <DefaultProviderPolicy defaultSystemProvider="EMPTY" defaultSystemProviderType="EMPTY"
+      <DefaultProviderPolicy defaultSystemProvider="EMPTY" defaultSystemProviderType="RANGED_VALUE"
           primaryProvider="com.elisalas.wristload/com.elisalas.wristload.wear.PhoneBatteryComplicationService"
           primaryProviderType="RANGED_VALUE"/>
       <BoundingBox x="113" y="180" width="100" height="70"/>

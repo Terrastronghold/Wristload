@@ -81,8 +81,11 @@ can't launch apps on Galaxy Watch — use Home-key double press or the tile. On 
 - 1.1.1: first build that reads the `updates` branch (Eli installed it by hand).
 - 1.2.0: split-APK bundles (.apkm/.xapk/.apks) — added so Eli can try the official Claude phone app on his Galaxy Watch 9.
 - 1.3.0: PC Stream — watch app (Home double-press / tile) that makes the phone open Artemis into the PC stream.
-- 1.11.1: Eli: My Face shows in the watch's list but won't display when picked (runtime render failure). Report's watch log
-  now catches Samsung's DWF/WFF runtime lines (logcat *:I, wider keywords, 90 lines). Waiting on his report.
+- 1.11.2: ROOT CAUSE of faces not showing (from Eli's report): phone-battery slot had defaultSystemProviderType="EMPTY",
+  not in supportedTypes → androidx IllegalArgumentException in getUserStyleFlavors → watch won't load the face. Now
+  RANGED_VALUE; FaceMakerTest.everyComplicationDefaultIsASupportedType guards every slot. Watch 9 = SM-L350, 32-bit
+  (armeabi-v7a), Samsung DWF runtime. (Harmless-looking "DWF:ResourceManager Path is empty or null" errors also logged.)
+- 1.11.1: Report's watch log catches Samsung's DWF/WFF runtime lines (logcat *:I, wider keywords, 90 lines).
 - 1.11.0: faces contained classes.dex despite hasCode=false (WFF faces must have no code) — watchface release now
   minifies (no dex; resources kept) and `FaceMaker.build` drops any *.dex; face versionCode 2. After a made/bundled face
   installs, `setActiveFace()` sends `am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation
