@@ -1,0 +1,6 @@
+{
+  "version": "1.12.1",
+  "notes": "Fixed: the time showing in the wrong place (or old colors) after sending a face. Fixed the phone battery ring.",
+  "apk": "WristLoad.apk",
+  "size": 30940704
+}
